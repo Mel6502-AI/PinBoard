@@ -1,0 +1,28 @@
+name = "sharedboard-wechat-demo"
+main = "worker.mjs"
+compatibility_date = "2026-07-03"
+workers_dev = false
+preview_urls = false
+
+routes = [
+  { pattern = "https://melvynkui.com/sharedboard*", zone_name = "melvynkui.com" },
+]
+
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "TEST_WORD"
+class_name = "MobileWordTest"
+
+[[migrations]]
+tag = "mobile-word-v1"
+new_sqlite_classes = ["MobileWordTest"]
+
+[[durable_objects.bindings]]
+name = "CLASSROOM"
+class_name = "ClassroomBridge"
+
+[[migrations]]
+tag = "classroom-bridge-v1"
+new_sqlite_classes = ["ClassroomBridge"]

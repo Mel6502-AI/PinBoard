@@ -1,0 +1,38 @@
+{
+  "name": "sharedboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite build && tsx watch server/index.ts",
+    "build": "vite build && tsc -p tsconfig.server.json",
+    "start": "node dist/server/index.js",
+    "start:website": "node --env-file=data/website-live.env dist/server/index.js",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:load": "vitest run test/load.test.ts",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit"
+  },
+  "dependencies": {
+    "better-sqlite3": "12.4.1",
+    "express": "5.1.0",
+    "qrcode": "1.5.4",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "7.6.13",
+    "@types/express": "5.0.3",
+    "@types/node": "24.3.0",
+    "@types/qrcode": "1.5.5",
+    "@types/react": "19.1.11",
+    "@types/react-dom": "19.1.7",
+    "@vitejs/plugin-react": "5.0.2",
+    "tsx": "4.20.5",
+    "typescript": "5.9.3",
+    "vite": "7.1.3",
+    "vitest": "3.2.4"
+  },
+  "packageManager": "pnpm@11.25.0"
+}
