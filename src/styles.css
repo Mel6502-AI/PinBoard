@@ -151,7 +151,7 @@ a.side-card:hover { border-color:var(--signal); transform:translateY(-3px); }
 .library-controls input { width:150px; min-width:0; background:#f9f8f5; border:1px solid var(--library-line); padding:9px 12px; border-radius:6px; font-size:.85rem; }
 .library-controls label { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:.8rem; white-space:nowrap; }
 .library-controls select { border:0; background:transparent; font:inherit; color:var(--ink); cursor:pointer; padding:5px 0; }
-.library-table-wrap { min-height:430px; overflow:auto; }
+.library-table-wrap { position:relative; min-height:430px; overflow:auto; }
 .library-table { width:100%; border-collapse:collapse; text-align:left; }
 .library-table th { padding:11px 24px; background:#faf9f7; border-block:1px solid var(--library-line); text-transform:uppercase; font-size:.66rem; letter-spacing:.09em; font-weight:600; color:#89847c; }
 .library-table th:first-child { width:43%; }
