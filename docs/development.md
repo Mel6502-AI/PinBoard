@@ -1,9 +1,4 @@
----
-name: debugging-pinboard
-description: Diagnoses PinBoard teacher, student, whiteboard, SQLite and relay regressions using isolated classroom and browser checks.
----
-
-# Debugging PinBoard
+# PinBoard development checks
 
 1. Inspect the checkout status and reproduce the reported behavior at the narrowest
    relevant test or application boundary. Record the input, expected result, actual

@@ -4,7 +4,7 @@ PinBoard is a local-first classroom response app for live brainstorming and mult
 
 Moving an event or folder to the bin preserves its contents and records a discard date and expiry one calendar month later. Restore it before expiry to recover its settings and answers. Expired items are permanently removed when PinBoard opens, on library access, or during hourly cleanup while the teacher server is running. Archive has no expiry.
 
-The project was renamed from SharedBoard on 2026-11-18. Existing configuration, storage and public link paths retain their original identifiers.
+PinBoard began as SharedBoard, a tool for students in an IELTS Listening class. Existing configuration, storage and public link paths retain their original identifiers.
 
 ## Run it
 
@@ -16,9 +16,9 @@ pnpm build
 pnpm start
 ```
 
-Open [http://127.0.0.1:4310](http://127.0.0.1:4310) on the teacher Mac. SharedBoard also runs a participant-only listener on `127.0.0.1:4311`.
+Open [http://127.0.0.1:4310](http://127.0.0.1:4310) on the teacher Mac. PinBoard also runs a participant-only listener on `127.0.0.1:4311`.
 
-With `SHAREDBOARD_LIVE_KEY` configured on the Mac and its matching `LIVE_KEY` configured in the website Worker, **Start live session** creates a student QR under `https://melvynkui.com/sharedboard/live/`. The Mac connects outbound to the relay. The relay forwards only participant requests for the selected activity, and SQLite on the Mac saves the answers. Keep SharedBoard running during class. You can close responses and reopen them, or stop the session and start a new QR with the saved activity.
+With `SHAREDBOARD_LIVE_KEY` configured on the Mac and its matching `LIVE_KEY` configured in the website Worker, **Start live session** creates a student QR under `https://melvynkui.com/sharedboard/live/`. The Mac connects outbound to the relay. The relay forwards only participant requests for the selected activity, and SQLite on the Mac saves the answers. Keep PinBoard running during class. You can close responses and reopen them, or stop the session and start a new QR with the saved activity.
 
 After provisioning the Mac's private `data/website-live.env` file, run `pnpm start:website`. Use the Teacher Studio address it prints. The website mode can run alongside an older Studio by using separate loopback ports in that file.
 
@@ -37,7 +37,7 @@ pnpm dev
 1. Create a Brainstorming or Multiple Choice Activity.
 2. Choose Anonymous or Nickname identity.
 3. Select **Start live session**.
-4. Display the QR code. The public URL remains temporary and works only while SharedBoard and the Live Session are running.
+4. Display the QR code. The public URL remains temporary and works only while PinBoard and the Live Session are running.
 5. Monitor private Results, moderate Brainstorming entries, and reveal or hide the classroom Board.
 6. Close Responses or stop the Live Session. Local Activities and Results remain saved.
 
@@ -63,4 +63,4 @@ pnpm test
 pnpm test:load
 ```
 
-The repeatable SharedBoard ↔ Wooclap script is in [docs/testing/wooclap-comparison.md](docs/testing/wooclap-comparison.md). Passing checks makes the build **ready for first use**; the MVP is achieved only after the Teacher completes the representative phone-to-board path and reports the result.
+The repeatable PinBoard ↔ Wooclap script is in [docs/testing/wooclap-comparison.md](docs/testing/wooclap-comparison.md). Passing checks makes the build **ready for first use**; the MVP is achieved only after the Teacher completes the representative phone-to-board path and reports the result.
