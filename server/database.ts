@@ -1,9 +1,21 @@
-import Database from "better-sqlite3";
+import { DatabaseSync } from "node:sqlite";
+
+export function transact<T>(database: DatabaseSync, work: () => T): T {
+  database.exec("BEGIN IMMEDIATE");
+  try {
+    const result = work();
+    database.exec("COMMIT");
+    return result;
+  } catch (error) {
+    if (database.isTransaction) database.exec("ROLLBACK");
+    throw error;
+  }
+}
 
 export function openDatabase(databasePath: string) {
-  const database = new Database(databasePath);
-  database.pragma("journal_mode = WAL");
-  database.pragma("foreign_keys = ON");
+  const database = new DatabaseSync(databasePath, { timeout: 5000 });
+  database.exec("PRAGMA journal_mode = WAL");
+  database.exec("PRAGMA foreign_keys = ON");
   database.exec(`
     CREATE TABLE IF NOT EXISTS migrations (
       version INTEGER PRIMARY KEY,
@@ -100,10 +112,10 @@ export function openDatabase(databasePath: string) {
   database
     .prepare("INSERT OR IGNORE INTO migrations (version, applied_at) VALUES (1, ?)")
     .run(new Date().toISOString());
-  database.transaction(() => {
+  transact(database, () => {
     if (database.prepare("SELECT 1 FROM migrations WHERE version = 2").get()) return;
     database.exec("ALTER TABLE live_sessions ADD COLUMN round_id TEXT NOT NULL DEFAULT 'original'");
     database.prepare("INSERT INTO migrations (version, applied_at) VALUES (2, ?)").run(new Date().toISOString());
-  }).immediate();
+  });
   return database;
 }

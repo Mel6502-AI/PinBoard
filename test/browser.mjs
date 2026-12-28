@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import express from "express";
 import { chromium, webkit } from "playwright";
+import { DesktopRelay } from "../dist/server/desktop-relay.js";
 import { createTeacherApp } from "../dist/server/teacher-app.js";
 import { createParticipantApp } from "../dist/server/participant-app.js";
 
@@ -13,7 +14,7 @@ const engine = process.env.PINBOARD_BROWSER === "webkit" ? webkit : chromium;
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const link = (page, name) => page.getByRole("link", { name, exact: true });
 
-async function classroom(context) {
+async function classroom(context, wifi = false) {
   const dir = await mkdtemp(join(tmpdir(), "pinboard-browser-"));
   const databasePath = join(dir, "practice.sqlite");
   const servers = [];
@@ -39,9 +40,18 @@ async function classroom(context) {
     return "http://127.0.0.1:" + server.address().port;
   }
 
-  const student = await listen(createParticipantApp({ databasePath }));
-  const relay = { start: async () => student, stop: async () => {} };
-  const home = await listen(createTeacherApp({ databasePath, practice: true, relay, participantOrigin: student }));
+  const participants = createParticipantApp({ databasePath });
+  const student = await listen(participants);
+  const relay = wifi
+    ? new DesktopRelay(participants, {
+      start: async () => { throw new Error("The Wi-Fi path must not open a tunnel"); },
+      stop: async () => {},
+    }, () => ["127.0.0.1"])
+    : { start: async () => student, stop: async () => {} };
+  context.after(() => relay.stop());
+  const home = await listen(createTeacherApp({
+    databasePath, practice: !wifi, desktop: wifi, relay, participantOrigin: student,
+  }));
   async function page(width, height) {
     const tab = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
     tab.setDefaultTimeout(8000);
@@ -128,4 +138,36 @@ test("a revised vote survives a reload and a teacher edit", async context => {
   await button(teacher, "Save changes").click();
   await teacher.locator(".bar").last().getByText("100%", { exact: true }).waitFor();
   await fits(teacher);
+});
+
+test("trusted Wi-Fi uses a student-only listener and shuts it down when the class ends", async context => {
+  const { home, teacher, phone, board } = await classroom(context, true);
+  await teacher.locator(".starter.brainstorm").click();
+  await teacher.locator("textarea").fill("Which season?");
+  await button(teacher, "Create activity").click();
+  await button(teacher, "Start live session").click();
+  const dialog = teacher.getByRole("dialog");
+  const connection = dialog.getByRole("combobox", { name: "Student connection" });
+  assert.equal(await connection.inputValue(), "");
+  await connection.selectOption("127.0.0.1");
+  await dialog.getByText(/travel unencrypted/).waitFor();
+  await button(dialog, "Start live session").click();
+  await button(teacher, "End session").waitFor();
+  const session = await (await teacher.request.get(home + "/api/relay/session")).json();
+  assert.equal(new URL(session.joinUrl).hostname, "127.0.0.1");
+  assert.match(session.qrDataUrl, /^data:image\/png;base64,/);
+  assert.equal((await fetch(new URL("/api/library", session.joinUrl))).status, 404);
+  await board.goto(home + "/board/" + session.activityId);
+  await phone.goto(session.joinUrl);
+  await button(phone, "Join activity").click();
+  await phone.locator("textarea").fill("Autumn");
+  await button(phone, "Send answer").click();
+  await teacher.getByText("Autumn", { exact: true }).waitFor();
+  await board.getByText("Answers are hidden", { exact: true }).waitFor();
+  await button(teacher, "Reveal answers").click();
+  await board.getByText("Autumn", { exact: true }).waitFor();
+  await button(teacher, "End session").click();
+  await button(teacher.getByRole("dialog"), "End session").click();
+  await button(teacher, "Start live session").waitFor();
+  await assert.rejects(fetch(session.joinUrl));
 });

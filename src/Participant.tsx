@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, Check, CircleCheck, Send } from "lucide-react";
 import { activityType, api, choiceLabel, send, useResource, type Activity } from "./api";
+import { studentLink } from "./student-link";
 import { ErrorBox, Mark } from "./ui";
 
 function StudentPage({ children }: { children: ReactNode }) {
@@ -11,16 +12,9 @@ export function StudentEntry() {
   const [error, setError] = useState(false);
   function follow(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    try {
-      const url = new URL(String(new FormData(event.currentTarget).get("link")));
-      const hosted = url.origin === "https://melvynkui.com" && /^\/sharedboard\/live\/[\w-]{24}\/join\/[\w-]{32}$/.test(url.pathname);
-      const tunnel = url.protocol === "https:" && /^[a-z0-9-]+\.trycloudflare\.com$/.test(url.hostname);
-      const local = url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname);
-      if (url.username || url.password || !(hosted || ((tunnel || local) && /^\/join\/[\w-]{32}$/.test(url.pathname)))) {
-        throw new Error();
-      }
-      window.location.assign(url.origin + url.pathname);
-    } catch { setError(true); }
+    const link = studentLink(String(new FormData(event.currentTarget).get("link")), true);
+    if (link) window.location.assign(link);
+    else setError(true);
   }
   return <StudentPage>
     <h1>Join an activity</h1>

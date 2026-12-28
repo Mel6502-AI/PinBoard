@@ -175,7 +175,7 @@ export function createParticipantApp({ databasePath }: { databasePath: string })
         randomUUID(),
         session.session_id,
         hashSecret(capability),
-        session.identity_mode === "nickname" ? parsed.data.nickname : null,
+        session.identity_mode === "nickname" ? parsed.data.nickname ?? null : null,
         new Date().toISOString(),
       );
     const options =

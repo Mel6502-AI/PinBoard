@@ -1,0 +1,66 @@
+name: Check a Windows installer
+
+# Manual release test only. This never builds, uploads or publishes a release.
+on:
+  workflow_dispatch:
+    inputs:
+      asset:
+        description: Numeric GitHub release asset ID for the Windows installer
+        required: true
+        type: string
+      sha256:
+        description: Expected SHA-256 from the local build
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify the exact release file
+        env:
+          ASSET: ${{ inputs.asset }}
+          EXPECTED: ${{ inputs.sha256 }}
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          if ($env:ASSET -notmatch '^[0-9]+$' -or $env:EXPECTED -notmatch '^[0-9a-fA-F]{64}$') { throw 'Invalid input' }
+          $resource = "repos/$env:GITHUB_REPOSITORY/releases/assets/$env:ASSET"
+          $name = gh api $resource --jq '.name'
+          if ($name -ne 'PinBoard-Windows-x64.exe') { throw 'Expected the Windows installer' }
+          $file = Join-Path $env:RUNNER_TEMP 'setup.exe'
+          gh api $resource -H 'Accept: application/octet-stream' > $file
+          if ($LASTEXITCODE -or (Get-FileHash $file -Algorithm SHA256).Hash -ne $env:EXPECTED) { throw 'Installer mismatch' }
+      - name: Install, practise, restart and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $playwright = (Get-Content -Raw package.json | ConvertFrom-Json).devDependencies.playwright
+          $check = Join-Path $env:RUNNER_TEMP 'check'
+          New-Item -ItemType Directory -Path $check | Out-Null
+          Copy-Item test/desktop.mjs $check
+          Set-Location $check
+          npm install --prefix $check --ignore-scripts --no-fund --no-audit "playwright@$playwright"
+          if ($LASTEXITCODE) { throw 'Unable to install the test driver' }
+          $app = Join-Path $env:LOCALAPPDATA 'Programs\PinBoard'
+          $env:PINBOARD_EXECUTABLE = Join-Path $app 'PinBoard.exe'
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'PinBoard.lnk'
+          if (Test-Path $app) { throw 'Expected a clean runner' }
+          $setup = Start-Process (Join-Path $env:RUNNER_TEMP 'setup.exe') -ArgumentList '/S' -Wait -PassThru
+          if ($setup.ExitCode -or !(Test-Path $env:PINBOARD_EXECUTABLE) -or !(Test-Path $shortcut)) { throw 'Installation failed' }
+          node --test desktop.mjs
+          if ($LASTEXITCODE) { throw 'Practice failed' }
+          $remove = Start-Process (Join-Path $app 'Uninstall.exe') -ArgumentList '/S' -Wait -PassThru
+          if ($remove.ExitCode -or (Test-Path $env:PINBOARD_EXECUTABLE) -or (Test-Path $shortcut)) { throw 'Removal failed' }
+          Write-Output 'Installer, practice, persistence and uninstall checks passed.'

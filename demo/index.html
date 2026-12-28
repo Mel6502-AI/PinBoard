@@ -110,6 +110,23 @@ dialog::backdrop{background:#1815085e}
 dialog ol{margin:1.4rem 0;padding-left:1.3rem}
 dialog li{padding-left:.32rem;margin-bottom:.9rem}
 dialog p{font-size:.9rem;color:var(--muted);margin-bottom:1.5rem}
+.download{background:var(--green);color:white}
+.download:hover{background:#114936}
+#downloads{width:460px;max-height:92dvh}
+#downloads .dialog-title h2{font-size:1.53rem;line-height:1.15}
+#downloads h3{font-size:1.02rem;letter-spacing:-.028em;margin:21px 0 3px}
+#downloads p{margin:0 0 12px;line-height:1.45}
+.platforms{border:1px solid var(--stroke);border-radius:15px;overflow:hidden}
+.platforms a{display:flex;gap:12px;align-items:center;font-size:.96rem;font-weight:580;letter-spacing:-.018em;min-height:54px;padding:12px 14px}
+.platforms a+a{border-top:1px solid var(--stroke)}
+.platforms a:hover{background:#f6f5ef}
+.platforms a:focus-visible{outline-offset:-3px}
+.platforms span{margin-left:auto;font-weight:470;font-size:.84rem;color:var(--muted)}
+.platforms .icon{color:var(--green);width:18px;height:18px}
+#downloads .download-note{font-size:.81rem;margin:11px 0 0}
+#downloads .download-note a{text-decoration:underline;text-underline-offset:2px}
+#get-app{width:100%}
+@media(max-width:530px){#downloads{padding:19px}.platforms a{padding:10px 12px;gap:8px;font-size:.91rem}.platforms span{font-size:.79rem}}
 .sr{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
 @media(min-width:781px){
   .hero p span{display:block}
@@ -190,7 +207,7 @@ dialog p{font-size:.9rem;color:var(--muted);margin-bottom:1.5rem}
   .poll-label{font-size:.94rem}
   .track{height:14px}
   .chart{padding:15px 2% 5px;gap:13px}
-  footer{display:grid;gap:9px;padding:20px 4px 25px}
+  footer{gap:9px;padding:20px 4px 25px}
 }
 @media(max-width:370px){
   nav .icon,.switch .icon,.tools .reveal .icon{display:none}
@@ -236,7 +253,7 @@ dialog p{font-size:.9rem;color:var(--muted);margin-bottom:1.5rem}
 </svg>
   <nav aria-label="PinBoard">
     <button id="about" class="plain" type="button">How it works</button>
-    <a class="button outline" href="https://github.com/Mel6502-AI/PinBoard">GitHub <svg aria-hidden="true" class="icon"><use href="#arrow"/></svg></a>
+    <button type="button" class="button download" id="download"><svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path id="down" d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>Download</button>
   </nav>
 </header>
 <main>
@@ -286,8 +303,8 @@ dialog p{font-size:.9rem;color:var(--muted);margin-bottom:1.5rem}
   </section>
 </main>
 <footer>
-  <p>I built PinBoard for my IELTS Listening students.</p>
   <a href="https://melvynkui.com/projects#web"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>More projects</a>
+  <a href="https://github.com/Mel6502-AI/PinBoard">GitHub <svg aria-hidden="true" class="icon"><use href="#arrow"/></svg></a>
 </footer>
 <dialog aria-labelledby="instructions">
   <div class="dialog-title">
@@ -300,7 +317,28 @@ dialog p{font-size:.9rem;color:var(--muted);margin-bottom:1.5rem}
     <li><strong>Reveal the board.</strong> Review responses privately, hide individual ideas or pause answers before showing the class.</li>
   </ol>
   <p>This page uses sample answers. The full app saves activities and responses on the teacher’s computer.</p>
-  <a class="button submit" href="https://github.com/Mel6502-AI/PinBoard#quick-start">Set up PinBoard <svg aria-hidden="true" class="icon"><use href="#arrow"/></svg></a>
+  <button type="button" class="button submit" id="get-app">Get PinBoard <svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><use href="#down"/></svg></button>
+</dialog>
+<dialog id="downloads" aria-labelledby="downloads-title">
+  <div class="dialog-title">
+    <h2 id="downloads-title">Get PinBoard</h2>
+    <button type="button" aria-label="Close" id="close-downloads"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button>
+  </div>
+  <h3>Teacher Studio</h3>
+  <p>Create activities and invite students by QR code.</p>
+  <div class="platforms">
+    <a href="https://github.com/Mel6502-AI/PinBoard/releases/download/v0.2.0/PinBoard-mac-arm64.dmg">Mac <span>Apple silicon</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#down"/></svg></a>
+    <a href="https://github.com/Mel6502-AI/PinBoard/releases/download/v0.2.0/PinBoard-mac-x64.dmg">Mac <span>Intel</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#down"/></svg></a>
+    <a href="https://github.com/Mel6502-AI/PinBoard/releases/download/v0.2.0/PinBoard-Windows-x64.exe">Windows <span>64-bit installer</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#down"/></svg></a>
+  </div>
+  <p class="download-note">The Mac app isn’t notarized. Windows may show an unknown publisher warning. <a href="https://github.com/Mel6502-AI/PinBoard/releases/tag/v0.2.0">Release details</a></p>
+  <h3>On your phone</h3>
+  <p>Join a class or pass one phone around for an offline poll or brainstorm.</p>
+  <div class="platforms">
+    <a href="https://melvynkui.com/pinboard-mobile/">iPhone &amp; iPad <span>Home Screen app</span><svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+    <a href="https://github.com/Mel6502-AI/PinBoard/releases/download/v0.2.0/PinBoard-Android.apk">Android <span>APK</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#down"/></svg></a>
+  </div>
+  <p class="download-note">Students can also scan the teacher’s QR code with their phone camera. No installation needed.</p>
 </dialog>
 <script>
 (() => {
@@ -433,6 +471,10 @@ dialog p{font-size:.9rem;color:var(--muted);margin-bottom:1.5rem}
   });
   $("#about").addEventListener("click", () => $("dialog").showModal());
   $("#close").addEventListener("click", () => $("dialog").close());
+  const downloads = $("#downloads");
+  $("#download").addEventListener("click", () => downloads.showModal());
+  $("#close-downloads").addEventListener("click", () => downloads.close());
+  $("#get-app").addEventListener("click", () => { $("dialog").close(); downloads.showModal(); });
   render();
 })();
 </script>

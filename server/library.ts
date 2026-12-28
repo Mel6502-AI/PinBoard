@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type Database from "better-sqlite3";
+import type { DatabaseSync } from "node:sqlite";
+import { transact } from "./database.js";
 import type { Express } from "express";
 import { z } from "zod";
 
@@ -28,7 +29,7 @@ export function nextMonth(date: Date) {
 }
 
 export class Library {
-  constructor(private database: Database.Database) {}
+  constructor(private database: DatabaseSync) {}
 
   sync() {
     this.database.prepare(`
@@ -51,7 +52,7 @@ export class Library {
   }
 
   purge(now = new Date().toISOString()) {
-    this.database.transaction(() => {
+    transact(this.database, () => {
       const expired = this.database.prepare("SELECT id FROM library_items WHERE expires_at <= ?").all(now) as Array<{ id: string }>;
       const eraseActivity = this.database.prepare("DELETE FROM activities WHERE id = ?");
       const eraseItem = this.database.prepare("DELETE FROM library_items WHERE id = ?");
@@ -60,7 +61,7 @@ export class Library {
         for (const child of descendants) if (child.activity_id) eraseActivity.run(child.activity_id);
         for (const child of descendants.reverse()) eraseItem.run(child.id);
       }
-    }).immediate();
+    });
   }
 
   list() {
@@ -97,7 +98,7 @@ export class Library {
   }
 
   change(id: string, action: string, name?: string, parentId?: string | null) {
-    return this.database.transaction(() => {
+    return transact(this.database, () => {
       const item = this.get(id);
       if (!item) throw new Error("item_not_found");
       const now = new Date().toISOString();
@@ -122,6 +123,7 @@ export class Library {
         if (!this.validParent(parentId ?? null) || this.subtree(id).some((node) => node.id === parentId)) throw new Error("invalid_folder");
         this.database.prepare("UPDATE library_items SET parent_id=?,updated_at=? WHERE id=?").run(parentId ?? null, now, id);
       } else if (action === "rename") {
+        if (!name) throw new Error("name_required");
         this.database.prepare("UPDATE library_items SET name=?,updated_at=? WHERE id=?").run(name, now, id);
         if (item.activity_id) this.database.prepare("UPDATE activities SET title=?,updated_at=? WHERE id=?").run(name, now, item.activity_id);
       } else if (action === "archive" || action === "unarchive") {
@@ -134,7 +136,7 @@ export class Library {
         this.database.prepare("UPDATE live_sessions SET stopped_at=? WHERE activity_id=? AND stopped_at IS NULL").run(now, activityId);
       }
       return affected;
-    }).immediate();
+    });
   }
 }
 
@@ -145,7 +147,7 @@ const changeSchema = z.discriminatedUnion("action", [
   z.object({ action: z.enum(["trash", "restore", "archive", "unarchive"]) }),
 ]);
 
-export function mountLibrary(app: Express, database: Database.Database, onDeactivate: (ids: string[]) => Promise<void>) {
+export function mountLibrary(app: Express, database: DatabaseSync, onDeactivate: (ids: string[]) => Promise<void>) {
   const library = new Library(database);
   library.sync();
   library.purge();

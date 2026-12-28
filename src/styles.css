@@ -56,6 +56,7 @@ main.wrap { padding-block: clamp(2rem, 5vw, 4rem) 6rem; }
 .spread, .inline, .head-actions, .form-buttons, .row-actions, .library-controls { display: flex; align-items: center; gap: .62rem; }
 .spread { justify-content: space-between; }
 .stack { display: grid; gap: 1.35rem; min-width: 0; }
+.connection { display: grid; gap: .65rem; }
 .stack > *, .inline > *, .spread > * { min-width: 0; }
 .form-buttons { justify-content: flex-end; gap: .9rem; }
 .button, .icon-button, .text-button, .back-link, .status, .practice {

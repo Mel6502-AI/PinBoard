@@ -8,13 +8,15 @@ export function Mark() {
 }
 
 export function Header({ children, back }: { children?: ReactNode; back?: string }) {
-  const mode = useResource<{ practice: boolean }>("/api/studio");
+  const mode = useResource<{ practice: boolean; desktop: boolean }>("/api/studio");
   return <header className="masthead">
     <div className="wrap">
       <a className="brand" href="/" aria-label="PinBoard home"><Mark /></a>
       {back ? <a className="back-link" href={back}><ArrowLeft />{back === "/" ? "Library" : "Activity"}</a> :
         <span className="app-name">Teacher Studio</span>}
       <div className="head-actions">
+        {mode.data?.desktop && !mode.data.practice && !back &&
+          <a className="button subtle" href="/practice" target="_blank" rel="noreferrer" title="Open a separate library on this computer"><FlaskConical />Practice</a>}
         {mode.data?.practice && <span className="practice" title="Student links only work on this computer"><FlaskConical />Practice</span>}
         {children}
       </div>

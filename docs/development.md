@@ -28,7 +28,7 @@
 ## Reproduce a classroom session
 
 Run `pnpm exec playwright install chromium` once, then `pnpm test:browser`.
-The browser suite builds the client and runs two headless classroom scenarios.
+The browser suite builds the client and runs three headless classroom scenarios.
 Each test uses a temporary database and random loopback ports. No live relay,
 student data or teacher configuration is required.
 
@@ -36,3 +36,51 @@ For a second browser engine, install WebKit with `pnpm exec playwright install w
 and run `PINBOARD_BROWSER=webkit pnpm test:browser`. For the standalone demo,
 open `demo/index.html`, submit a sample answer, try the poll, hide and reveal
 the results, then reset. No activity or response should be sent to a server.
+
+## Desktop packages
+
+Use Node 24 and pnpm 11. Install dependencies with `pnpm install --frozen-lockfile`.
+On macOS, `pnpm build:desktop` builds both Mac architectures and a Windows x64
+installer. It needs curl, tar, macOS signing and disk image tools and the NSIS
+compiler (`makensis`) on PATH. To build one target, run `pnpm build` and then
+`node desktop/build.mjs darwin-arm64`, `darwin-x64` or `win32-x64`.
+
+The builder checks the SHA-256 digests of the pinned Electron and cloudflared
+downloads before use. Set `PINBOARD_CACHE` to reuse them across builds.
+Only built client assets, bundled server code, runtime dependencies and notices
+belong in an installer. Keep databases, keys and configuration out of the staging
+directory. The Mac build uses ad hoc signing. Windows output is unsigned.
+
+Run `pnpm test:desktop` on the matching host. To test an installed build, point
+`PINBOARD_EXECUTABLE` at its executable. The check uses hidden windows and a
+temporary profile, exercises the teacher, student and projected board, restarts
+the app and verifies that practice and live libraries stay separate.
+Test the Wi-Fi path with an isolated loopback fixture before using a real class.
+A live smoke test requires a trusted network or a working temporary tunnel and
+a separate student device. Use a disposable activity and end the session.
+
+## Phone app
+
+`pnpm build:phone` writes the static app to `dist/phone/pinboard-mobile/`.
+Serve that directory at `/pinboard-mobile/` on HTTPS or localhost, including the
+manifest, icons, fonts and service worker. The cache is limited to static shell
+files. Keep the app path separate from the public demo and class relay.
+Run `pnpm exec playwright install chromium webkit` and `pnpm test:phone` to check
+small screens, offline reload, QR handling and pass-the-phone rounds.
+
+For Android, set `JAVA_HOME` to JDK 21 and `ANDROID_HOME` to an SDK containing
+platform 36.1 and build tools 36.0.0. The build also uses `zip`. Set
+`PINBOARD_SIGNING` to a private directory **outside the checkout** containing
+a PKCS#12 keystore named `release.p12`, alias `pinboard`, and a restricted file
+named `password` containing its store password. Use a separate testing key for
+development. Keep the release key for app updates and never upload it.
+Update the Android version code and name for each release. `pnpm build:android`
+builds the app, signs it, verifies alignment and prints the certificate digest.
+
+## Release checks
+
+The installers are in `dist/release/`. Check the actual packages and test fresh
+installs before release. Generate checksums there with
+`shasum -a 256 PinBoard-*.dmg PinBoard-*.exe PinBoard-*.apk > SHA256SUMS.txt`.
+Publish only the release files and checksums. Verify each public download against
+the local digest, then check the demo download links and the mobile install path.

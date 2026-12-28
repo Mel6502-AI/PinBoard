@@ -51,7 +51,9 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
   const self = studioPath(id);
   const current = useResource<Activity>(path, 3000);
   const activity = current.data ?? initial;
-  const mode = useResource<{ practice: boolean }>("/api/studio");
+  const mode = useResource<{ practice: boolean; networks: string[] }>("/api/studio");
+  const [network, setNetwork] = useState("");
+  const networks = mode.data?.networks ?? [];
   const session = useResource<LiveSession>("/api/relay/session", 2500);
   const history = useResource<SessionRecord[]>(path + "/sessions", 12000);
   const records = history.data ?? [];
@@ -67,7 +69,7 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
   const open = activity.state === "open";
   const practice = mode.data?.practice;
   const board = "/board/" + id;
-  const ready = history.loaded && session.loaded && !history.error && !session.error;
+  const ready = history.loaded && session.loaded && !!mode.data && !history.error && !session.error;
 
   useEffect(() => {
     if (present) window.history.replaceState(null, "", self);
@@ -77,10 +79,12 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
     setOverlay(next);
     setError("");
     setResume("");
+    setNetwork("");
   }
   const close = () => show(null);
 
   function refresh() {
+    mode.refresh();
     current.refresh();
     history.refresh();
     session.refresh();
@@ -94,7 +98,9 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
     try { await action(); close(); }
     catch (reason) {
       const code = reason instanceof Error ? reason.message : "";
-      setError(code === "relay_unavailable" ? "The student link couldn’t start. Check the internet connection and relay setup, then try again." :
+      setError(code === "network_unavailable" ? "This connection changed. Refresh PinBoard to check the available networks." :
+        code === "relay_unavailable" ? (network ? "The local link couldn’t start. Check your Wi-Fi and try again." :
+        "Couldn’t reach the student page. Check your internet connection" + (networks.length ? " or try Same Wi-Fi." : " and try again.")) :
         code === "live_session_already_open" ? "The live session changed in another window. Check the current activity and try again." : fallback);
     } finally { setBusy(false); refresh(); }
   }
@@ -110,7 +116,7 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
       const active = await api<LiveSession | undefined>("/api/relay/session");
       if (active?.joinToken !== live?.joinToken) throw new Error("live_session_already_open");
       if (active) await stop(active);
-      const { publicBaseUrl } = await api<{ publicBaseUrl: string }>("/api/relay/start", { method: "POST" });
+      const { publicBaseUrl } = await send<{ publicBaseUrl: string }>("/api/relay/start", network ? { network } : {});
       if (!open) await send(path + "/state", { state: "open" }, "PATCH");
       await send<LiveSession>(path + "/sessions", { publicBaseUrl, ...(roundId ? { roundId } : { newRound: true }) });
       setRound("");
@@ -119,7 +125,7 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
   }
 
   function start() {
-    if (!records.length && !live && ready) launch();
+    if (!records.length && !live && ready && !networks.length) launch();
     else show("launch");
   }
 
@@ -150,7 +156,7 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
       {activity.title !== activity.prompt && <p className="activity-title">{activity.title}</p>}
       <h1>{activity.prompt}</h1>
       {!overlay && errorBox}
-      {(history.error || session.error || current.error || results.error) &&
+      {(history.error || session.error || current.error || results.error || mode.error) &&
         <ErrorBox retry={refresh}>Can’t refresh the activity. The information shown may be out of date.</ErrorBox>}
       <div className="studio-grid">
         <aside className="control-panel">
@@ -163,6 +169,7 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
               <img src={here.qrDataUrl} alt="Scan to join" /><span><QrCode /> Enlarge QR</span>
             </button>}
             {isPractice(here) && <p className="hint">Practice on this computer in a separate student tab.</p>}
+            {!isPractice(here) && here.joinUrl.startsWith("http:") && <p className="hint">Join on the same Wi-Fi.</p>}
             <ShareLink key={here.joinToken} session={here} />
             </div>
             <button className="button secondary" disabled={busy} onClick={() => void run(
@@ -213,9 +220,20 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
         {here && <a href={board} className="button primary"><MonitorPlay />Open live board</a>}
         {live && <p>{here ? "Switching sessions ends the current student link." :
           "Starting this activity will end the other live session. Its answers will be saved."}</p>}
-        {history.error || session.error ? <ErrorBox retry={refresh}>Couldn’t check your sessions.</ErrorBox> :
+        {history.error || session.error || mode.error ? <ErrorBox retry={refresh}>Couldn’t check your sessions.</ErrorBox> :
           !ready ? <p role="status">Checking sessions…</p> : <>
             {records.length > 0 && <p>Start with an empty board or continue a saved session. Earlier answers stay in your library.</p>}
+            {networks.length > 0 && <div className="connection">
+              <label>Student connection
+                <select disabled={busy} value={network} onChange={event => { setNetwork(event.target.value); setError(""); }}>
+                  <option value="">Internet · Cloudflare</option>
+                  {networks.map(address => <option key={address} value={address}>Same Wi-Fi · {address}</option>)}
+                </select>
+              </label>
+              <p className="hint">{network
+                ? "Only use a trusted network. Everyone needs the same Wi-Fi. Local answers travel unencrypted."
+                : busy ? "Checking the student link. This can take up to a minute." : "Students can join from any network. Answers travel through a temporary Cloudflare link."}</p>
+            </div>}
             <button className={"button " + (here ? "secondary" : "primary")} disabled={busy} onClick={() => launch()}>
               <Radio />{busy ? "Starting…" : records.length ? "Start new session" : practice ? "Start practice" : "Start live session"}
             </button>

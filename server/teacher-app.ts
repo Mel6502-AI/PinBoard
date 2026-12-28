@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import express from "express";
 import QRCode from "qrcode";
 import { z } from "zod";
-import { openDatabase } from "./database.js";
+import { openDatabase, transact } from "./database.js";
 import type { Relay } from "./relay.js";
 import { createSecret, hashSecret } from "./security.js";
 import { mountLibrary } from "./library.js";
@@ -102,11 +102,13 @@ export function createTeacherApp({
   databasePath,
   relay,
   practice = false,
+  desktop = false,
   participantOrigin = "http://127.0.0.1:4311",
 }: {
   databasePath: string;
   relay?: Relay;
   practice?: boolean;
+  desktop?: boolean;
   participantOrigin?: string;
 }) {
   const database = openDatabase(databasePath);
@@ -132,6 +134,7 @@ export function createTeacherApp({
   const latestRound = database.prepare("SELECT round_id AS id FROM live_sessions WHERE activity_id = ? ORDER BY rowid DESC LIMIT 1");
   const findRound = database.prepare("SELECT 1 FROM live_sessions WHERE activity_id = ? AND round_id = ? LIMIT 1");
   let creatingSession = false;
+  let startingRelay = false;
   app.disable("x-powered-by");
   app.use("/api", (request, response, next) => {
     response.set("Cache-Control", "no-store");
@@ -143,7 +146,7 @@ export function createTeacherApp({
     next();
   });
   app.use(express.json({ limit: "16kb" }));
-  app.get("/api/studio", (_request, response) => response.json({ practice }));
+  app.get("/api/studio", (_request, response) => response.json({ practice, desktop, networks: relay?.networks?.() ?? [] }));
   const library = mountLibrary(app, database, async (ids) => {
     if (liveSession && ids.includes(liveSession.activityId)) {
       liveSession = undefined;
@@ -187,11 +190,23 @@ export function createTeacherApp({
       response.status(400).json({ error: "invalid_local_url" });
       return;
     }
+    if (startingRelay || creatingSession || (liveSession && liveSession.expiresAt > new Date().toISOString())) {
+      response.status(409).json({ error: "live_session_already_open" });
+      return;
+    }
+    const network = request.body?.network;
+    if (network !== undefined && (typeof network !== "string" || !relay.networks?.().includes(network))) {
+      response.status(400).json({ error: "network_unavailable" });
+      return;
+    }
+    startingRelay = true;
     try {
-      const publicBaseUrl = await relay.start(participantOrigin);
+      const publicBaseUrl = await relay.start(participantOrigin, network);
       response.json({ publicBaseUrl });
     } catch {
       response.status(503).json({ error: "relay_unavailable" });
+    } finally {
+      startingRelay = false;
     }
   });
 
@@ -254,7 +269,7 @@ export function createTeacherApp({
       INSERT INTO mcq_options (id, activity_id, position, text, correct)
       VALUES (?, ?, ?, ?, ?)
     `);
-    database.transaction(() => {
+    transact(database, () => {
       insertActivity.run(activity);
       if (parsed.data.folderId) {
         library.sync();
@@ -266,7 +281,7 @@ export function createTeacherApp({
           insertOption.run(randomUUID(), activity.id, position, option.text, option.correct ? 1 : 0);
         });
       }
-    })();
+    });
 
     response.status(201).json(presentActivity(activity));
   });
@@ -332,8 +347,9 @@ export function createTeacherApp({
       INSERT INTO mcq_options (id, activity_id, position, text, correct)
       VALUES (?, ?, ?, ?, ?)
     `);
-    database.transaction(() => {
-      updateActivity.run(updated);
+    transact(database, () => {
+      const { id, title, prompt, identity_mode, entry_limit, max_entry_length, selection_mode, updated_at } = updated;
+      updateActivity.run({ id, title, prompt, identity_mode, entry_limit, max_entry_length, selection_mode, updated_at });
       if (parsed.data.boardStyle) writeStyle.run(updated.id, JSON.stringify(parsed.data.boardStyle));
       if (replaceOptions && parsed.data.options) {
         deleteOptions.run(updated.id);
@@ -341,7 +357,7 @@ export function createTeacherApp({
           insertOption.run(randomUUID(), updated.id, position, option.text, option.correct ? 1 : 0);
         });
       }
-    })();
+    });
     response.json(presentActivity(updated));
   });
 
@@ -379,14 +395,14 @@ export function createTeacherApp({
       INSERT INTO mcq_options (id, activity_id, position, text, correct)
       VALUES (?, ?, ?, ?, ?)
     `);
-    database.transaction(() => {
+    transact(database, () => {
       insertActivity.run(duplicate);
       const style = readStyle.get(source.id) as { config: string } | undefined;
       if (style) writeStyle.run(duplicate.id, style.config);
       for (const option of sourceOptions) {
         insertOption.run(randomUUID(), duplicate.id, option.position, option.text, option.correct);
       }
-    })();
+    });
     response.status(201).json(presentActivity(duplicate));
   });
 
