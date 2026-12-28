@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import express from "express";
+import { chromium, webkit } from "playwright";
+import { createTeacherApp } from "../dist/server/teacher-app.js";
+import { createParticipantApp } from "../dist/server/participant-app.js";
+
+const engine = process.env.PINBOARD_BROWSER === "webkit" ? webkit : chromium;
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const link = (page, name) => page.getByRole("link", { name, exact: true });
+
+async function classroom(context) {
+  const dir = await mkdtemp(join(tmpdir(), "pinboard-browser-"));
+  const databasePath = join(dir, "practice.sqlite");
+  const servers = [];
+  const browser = await engine.launch({ headless: true });
+  const errors = [];
+  context.after(async () => {
+    await browser.close();
+    for (const server of servers) {
+      server.closeAllConnections();
+      await new Promise(done => server.close(done));
+    }
+    await rm(dir, { recursive: true, force: true });
+    assert.deepEqual(errors, []);
+  });
+
+  async function listen(app) {
+    app.use(express.static(resolve("dist/client")));
+    app.all("/api/{*path}", (_req, res) => res.status(404).json({ error: "not_found" }));
+    app.get("/{*path}", (_req, res) => res.sendFile(resolve("dist/client/index.html")));
+    const server = app.listen(0, "127.0.0.1");
+    servers.push(server);
+    await once(server, "listening");
+    return "http://127.0.0.1:" + server.address().port;
+  }
+
+  const student = await listen(createParticipantApp({ databasePath }));
+  const relay = { start: async () => student, stop: async () => {} };
+  const home = await listen(createTeacherApp({ databasePath, practice: true, relay, participantOrigin: student }));
+  async function page(width, height) {
+    const tab = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
+    tab.setDefaultTimeout(8000);
+    tab.on("pageerror", error => errors.push(error.message));
+    return tab;
+  }
+  const teacher = await page(1366, 768);
+  const phone = await page(320, 740);
+  const board = await page(1280, 800);
+  await teacher.goto(home);
+  return { teacher, phone, board, home };
+}
+
+async function fits(page) {
+  await page.evaluate(() => document.fonts.ready);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+}
+
+test("practice, submit, moderate, reveal and keep old answers across rounds", async context => {
+  const { home, teacher, phone, board } = await classroom(context);
+  await teacher.locator(".starter.brainstorm").click();
+  await teacher.locator("textarea").fill("Which words did you hear?");
+  await button(teacher, "Create activity").click();
+  await button(teacher, "Start practice").click();
+  await link(teacher, "Open student view").waitFor();
+  const session = await (await teacher.request.get(home + "/api/relay/session")).json();
+  await board.goto(home + "/board/" + session.activityId);
+  await phone.goto(session.joinUrl);
+  await button(phone, "Join activity").click();
+  for (const word of ["Station", "Platform"]) {
+    await phone.locator("textarea").fill(word);
+    await button(phone, "Send answer").click();
+    await phone.getByText(word, { exact: true }).waitFor();
+  }
+  await fits(phone);
+  await phone.reload();
+  await phone.getByText("Platform", { exact: true }).waitFor();
+  await button(teacher, "Hide Platform").click();
+  await button(teacher, "Show Platform").waitFor();
+  await board.getByText("Answers are hidden", { exact: true }).waitFor();
+  assert.equal(await board.getByText("Station", { exact: true }).count(), 0);
+  await button(teacher, "Reveal answers").click();
+  await board.getByText("Station", { exact: true }).waitFor();
+  assert.equal(await board.getByText("Platform", { exact: true }).count(), 0);
+  await button(teacher, "End session").click();
+  await button(teacher.getByRole("dialog"), "End session").click();
+  await phone.getByText("This link has ended.").waitFor();
+  await button(teacher, "Start practice").click();
+  await button(teacher, "Start new session").click();
+  await teacher.getByText("Student answers will appear here.").waitFor();
+  await teacher.getByLabel("Session results").selectOption({ index: 1 });
+  await teacher.getByText("Station", { exact: true }).waitFor();
+  await board.getByText("Answers are hidden", { exact: true }).waitFor();
+  await phone.goto(home);
+  await phone.getByText("Which words did you hear?", { exact: true }).waitFor();
+  for (const width of [320, 390, 760]) {
+    await phone.setViewportSize({ width, height: 800 });
+    await fits(phone);
+  }
+});
+
+test("a revised vote survives a reload and a teacher edit", async context => {
+  const { teacher, phone } = await classroom(context);
+  await teacher.locator(".starter.mcq").click();
+  await teacher.locator("textarea").fill("Which platform?");
+  await teacher.getByLabel("Choice A", { exact: true }).fill("Four");
+  await teacher.getByLabel("Choice B", { exact: true }).fill("Six");
+  await button(teacher, "Create activity").click();
+  await button(teacher, "Start practice").click();
+  await phone.goto(await link(teacher, "Open student view").getAttribute("href"));
+  await button(phone, "Join activity").click();
+  await phone.getByText("Four", { exact: true }).click();
+  await button(phone, "Send answer").click();
+  await button(phone, "Answer saved").waitFor();
+  await phone.getByText("Six", { exact: true }).click();
+  await button(phone, "Update answer").click();
+  await button(phone, "Answer saved").waitFor();
+  await phone.reload();
+  await button(phone, "Answer saved").waitFor();
+  assert.equal(await phone.getByRole("radio").last().isChecked(), true);
+  await link(teacher, "Edit").click();
+  assert.equal(await teacher.getByLabel("Choice A", { exact: true }).isDisabled(), true);
+  await teacher.locator("textarea").fill("Which platform was announced?");
+  await button(teacher, "Save changes").click();
+  await teacher.locator(".bar").last().getByText("100%", { exact: true }).waitFor();
+  await fits(teacher);
+});

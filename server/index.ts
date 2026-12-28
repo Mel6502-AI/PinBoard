@@ -9,7 +9,10 @@ import { createTeacherApp } from "./teacher-app.js";
 
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 const projectDir = join(moduleDir, import.meta.url.endsWith(".ts") ? ".." : "../..");
-const databasePath = process.env.SHAREDBOARD_DATABASE ?? join(projectDir, "data/sharedboard.sqlite");
+const practice = process.argv.includes("--practice");
+const databasePath = practice
+  ? join(projectDir, "data/practice.sqlite")
+  : process.env.SHAREDBOARD_DATABASE ?? join(projectDir, "data/sharedboard.sqlite");
 const clientDir = join(projectDir, "dist/client");
 const teacherPort = Number(process.env.SHAREDBOARD_TEACHER_PORT ?? 4310);
 const participantPort = Number(process.env.SHAREDBOARD_PARTICIPANT_PORT ?? 4311);
@@ -24,14 +27,18 @@ function serveClient(app: express.Express) {
 }
 
 const liveKey = process.env.SHAREDBOARD_LIVE_KEY;
-const relay = liveKey ? new SiteRelay(liveKey, process.env.SHAREDBOARD_LIVE_ORIGIN, participantOrigin) : new CloudflareQuickTunnel();
-const teacherApp = createTeacherApp({ databasePath, relay, participantOrigin });
+const relay = practice
+  ? { start: async () => participantOrigin, stop: async () => {} }
+  : liveKey ? new SiteRelay(liveKey, process.env.SHAREDBOARD_LIVE_ORIGIN, participantOrigin) : new CloudflareQuickTunnel();
+const teacherApp = createTeacherApp({ databasePath, relay, participantOrigin, practice });
 const participantApp = createParticipantApp({ databasePath });
 
 serveClient(teacherApp);
+participantApp.get("/", (_request, response) => response.redirect("/students"));
 serveClient(participantApp);
 
 teacherApp.listen(teacherPort, "127.0.0.1", () => {
+  if (practice) console.log("Practice mode. Student links only open on this computer.");
   console.log(`PinBoard home: http://127.0.0.1:${teacherPort}`);
 });
 

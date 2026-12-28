@@ -49,6 +49,7 @@ export function createParticipantApp({ databasePath }: { databasePath: string })
   app.disable("x-powered-by");
   app.use((request, response, next) => {
     if (!request.path.startsWith("/api/")) { next(); return; }
+    response.set("Cache-Control", "no-store");
     const origin = request.get("origin");
     if (origin) {
       try {

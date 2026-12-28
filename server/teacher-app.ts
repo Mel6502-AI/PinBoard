@@ -20,6 +20,7 @@ const defaultBoardStyle = {
 };
 
 const commonActivitySchema = z.object({
+  folderId: z.string().uuid().optional(),
   title: z.string().trim().min(1).max(120),
   prompt: z.string().trim().min(1).max(500),
   identityMode: z.enum(["anonymous", "nickname"]),
@@ -41,7 +42,12 @@ const createMcqSchema = commonActivitySchema.extend({
     .max(8),
 });
 
-const createActivitySchema = z.discriminatedUnion("type", [createBrainstormSchema, createMcqSchema]);
+function validKey(mode: string | null, options: Array<{ correct: boolean }>) {
+  return mode !== "single" || options.filter(option => option.correct).length <= 1;
+}
+
+const createActivitySchema = z.discriminatedUnion("type", [createBrainstormSchema, createMcqSchema])
+  .refine(data => data.type !== "mcq" || validKey(data.selectionMode, data.options));
 
 type ActivityRow = {
   id: string;
@@ -95,18 +101,31 @@ const editActivitySchema = z
 export function createTeacherApp({
   databasePath,
   relay,
+  practice = false,
   participantOrigin = "http://127.0.0.1:4311",
 }: {
   databasePath: string;
   relay?: Relay;
+  practice?: boolean;
   participantOrigin?: string;
 }) {
   const database = openDatabase(databasePath);
   const readStyle = database.prepare("SELECT config FROM activity_styles WHERE activity_id = ?");
   const writeStyle = database.prepare("INSERT INTO activity_styles (activity_id, config) VALUES (?, ?) ON CONFLICT(activity_id) DO UPDATE SET config = excluded.config");
+  const optionQuery = database.prepare("SELECT id, text, correct FROM mcq_options WHERE activity_id = ? ORDER BY position");
+  const votes = database.prepare("SELECT 1 FROM mcq_responses WHERE activity_id = ? LIMIT 1");
+  function readOptions(id: string) {
+    const rows = optionQuery.all(id) as Array<{ id: string; text: string; correct: number }>;
+    return rows.map(option => ({ ...option, correct: option.correct === 1 }));
+  }
+
   function presentActivity(row: ActivityRow) {
     const style = readStyle.get(row.id) as { config: string } | undefined;
-    return { ...presentBaseActivity(row), boardStyle: style ? JSON.parse(style.config) : defaultBoardStyle };
+    return {
+      ...presentBaseActivity(row),
+      boardStyle: style ? JSON.parse(style.config) : defaultBoardStyle,
+      ...(row.type === "mcq" ? { options: readOptions(row.id), hasVotes: Boolean(votes.get(row.id)) } : {}),
+    };
   }
   const app = express();
   let liveSession: { activityId: string; roundId: string; joinToken: string; joinUrl: string; qrDataUrl: string; expiresAt: string } | undefined;
@@ -114,7 +133,17 @@ export function createTeacherApp({
   const findRound = database.prepare("SELECT 1 FROM live_sessions WHERE activity_id = ? AND round_id = ? LIMIT 1");
   let creatingSession = false;
   app.disable("x-powered-by");
+  app.use("/api", (request, response, next) => {
+    response.set("Cache-Control", "no-store");
+    const origin = request.get("origin");
+    if (origin && origin !== "http://" + request.get("host")) {
+      response.status(403).json({ error: "origin_not_allowed" });
+      return;
+    }
+    next();
+  });
   app.use(express.json({ limit: "16kb" }));
+  app.get("/api/studio", (_request, response) => response.json({ practice }));
   const library = mountLibrary(app, database, async (ids) => {
     if (liveSession && ids.includes(liveSession.activityId)) {
       liveSession = undefined;
@@ -137,21 +166,16 @@ export function createTeacherApp({
         JOIN library_items item ON item.activity_id=activities.id
         WHERE item.trashed_at IS NULL AND item.archived_at IS NULL ORDER BY activities.updated_at DESC`)
       .all() as ActivityRow[];
-    const optionQuery = database.prepare(
-      "SELECT id, text, correct FROM mcq_options WHERE activity_id = ? ORDER BY position",
-    );
-    response.json(
-      rows.map((row) => ({
-        ...presentActivity(row),
-        ...(row.type === "mcq"
-          ? {
-              options: (optionQuery.all(row.id) as Array<{ id: string; text: string; correct: number }>).map(
-                (option) => ({ ...option, correct: option.correct === 1 }),
-              ),
-            }
-          : {}),
-      })),
-    );
+    response.json(rows.map(presentActivity));
+  });
+
+  app.get("/api/activities/:activityId", (request, response) => {
+    const row = database.prepare("SELECT * FROM activities WHERE id = ?").get(request.params.activityId) as ActivityRow | undefined;
+    if (!row || library.get(row.id)?.archived_at) {
+      response.status(404).json({ error: "activity_not_found" });
+      return;
+    }
+    response.json(presentActivity(row));
   });
 
   app.post("/api/relay/start", async (request, response) => {
@@ -172,8 +196,12 @@ export function createTeacherApp({
   });
 
   app.post("/api/relay/stop", async (_request, response) => {
+    if (liveSession) {
+      database.prepare("UPDATE live_sessions SET stopped_at = ? WHERE join_token_hash = ? AND stopped_at IS NULL")
+        .run(new Date().toISOString(), hashSecret(liveSession.joinToken));
+      liveSession = undefined;
+    }
     if (relay) await relay.stop();
-    liveSession = undefined;
     response.status(204).end();
   });
 
@@ -193,6 +221,10 @@ export function createTeacherApp({
       return;
     }
 
+    if (parsed.data.folderId && !library.validParent(parsed.data.folderId)) {
+      response.status(400).json({ error: "invalid_folder" });
+      return;
+    }
     const now = new Date().toISOString();
     const activity: ActivityRow = {
       id: randomUUID(),
@@ -224,6 +256,10 @@ export function createTeacherApp({
     `);
     database.transaction(() => {
       insertActivity.run(activity);
+      if (parsed.data.folderId) {
+        library.sync();
+        library.change(activity.id, "move", undefined, parsed.data.folderId);
+      }
       if (parsed.data.boardStyle) writeStyle.run(activity.id, JSON.stringify(parsed.data.boardStyle));
       if (parsed.data.type === "mcq") {
         parsed.data.options.forEach((option, position) => {
@@ -232,17 +268,7 @@ export function createTeacherApp({
       }
     })();
 
-    const options =
-      activity.type === "mcq"
-        ? (database
-            .prepare("SELECT id, text, correct FROM mcq_options WHERE activity_id = ? ORDER BY position")
-            .all(activity.id) as Array<{ id: string; text: string; correct: number }>).map((option) => ({
-            id: option.id,
-            text: option.text,
-            correct: option.correct === 1,
-          }))
-        : undefined;
-    response.status(201).json({ ...presentActivity(activity), ...(options ? { options } : {}) });
+    response.status(201).json(presentActivity(activity));
   });
 
   app.patch("/api/activities/:activityId", (request, response) => {
@@ -277,6 +303,23 @@ export function createTeacherApp({
       selection_mode: parsed.data.selectionMode ?? current.selection_mode,
       updated_at: new Date().toISOString(),
     };
+    // Votes reference option IDs across every saved round. Only recreate options
+    // for a real change to a question that has never received a vote.
+    let replaceOptions = false;
+    if (current.type === "mcq" && (parsed.data.options || parsed.data.selectionMode)) {
+      const existing = readOptions(current.id);
+      const options = parsed.data.options ?? existing;
+      replaceOptions = options.length !== existing.length ||
+        options.some((item, i) => item.text !== existing[i].text || item.correct !== existing[i].correct);
+      if ((replaceOptions || updated.selection_mode !== current.selection_mode) && votes.get(current.id)) {
+        response.status(409).json({ error: "choices_have_votes" });
+        return;
+      }
+      if (!validKey(updated.selection_mode, options)) {
+        response.status(400).json({ error: "invalid_answer_key" });
+        return;
+      }
+    }
     const updateActivity = database.prepare(`
       UPDATE activities
       SET title = @title, prompt = @prompt, identity_mode = @identity_mode,
@@ -292,7 +335,7 @@ export function createTeacherApp({
     database.transaction(() => {
       updateActivity.run(updated);
       if (parsed.data.boardStyle) writeStyle.run(updated.id, JSON.stringify(parsed.data.boardStyle));
-      if (parsed.data.options) {
+      if (replaceOptions && parsed.data.options) {
         deleteOptions.run(updated.id);
         parsed.data.options.forEach((option, position) => {
           insertOption.run(randomUUID(), updated.id, position, option.text, option.correct ? 1 : 0);
@@ -314,7 +357,7 @@ export function createTeacherApp({
     const duplicate: ActivityRow = {
       ...source,
       id: randomUUID(),
-      title: `${source.title} (copy)`,
+      title: `${source.title.slice(0, 113)} (copy)`,
       state: "draft",
       board_visibility: "hidden",
       created_at: now,
@@ -439,7 +482,7 @@ export function createTeacherApp({
       response.status(404).json({ error: "session_record_not_found" });
       return;
     }
-    if (relay?.bindSession && (creatingSession || (liveSession && liveSession.expiresAt > new Date().toISOString()))) {
+    if (relay && (creatingSession || (liveSession && liveSession.expiresAt > new Date().toISOString()))) {
       response.status(409).json({ error: "live_session_already_open" });
       return;
     }
@@ -480,8 +523,8 @@ export function createTeacherApp({
       const qrDataUrl = await QRCode.toDataURL(joinUrl, {
         errorCorrectionLevel: "M",
         margin: 4,
-        width: 360,
-        color: { dark: "#171711", light: "#fffaf0" },
+        width: 640,
+        color: { dark: "#171711", light: "#ffffff" },
       });
       const result = { activityId: activity.id, roundId, joinToken, joinUrl, qrDataUrl, expiresAt: expiresAt.toISOString() };
       if (relay) liveSession = result;
@@ -530,10 +573,31 @@ export function createTeacherApp({
     const activity = database
       .prepare("SELECT * FROM activities WHERE id = ?")
       .get(request.params.activityId) as ActivityRow | undefined;
-    if (!activity) {
+    if (!activity || (request.query.board && library.get(activity.id)?.archived_at)) {
       response.status(404).json({ error: "activity_not_found" });
       return;
     }
+    // Read board visibility, session and results together. A new round must
+    // never briefly show answers fetched for the previous one.
+    const respond = (values: {
+      joinedCount: number; respondedCount: number; rawResponseCount: number;
+      options?: Array<{ id: string; text: string; correct: boolean; count: number; percentage: number }>;
+      frequencies?: Array<{ text: string; count: number }>; entries?: unknown;
+    }) => {
+      if (request.query.board !== "1") return response.json(values);
+      const current = presentActivity(activity);
+      const session = liveSession?.activityId === activity.id && liveSession.expiresAt > new Date().toISOString() ? liveSession : undefined;
+      const revealed = current.boardVisibility === "revealed";
+      return response.json({
+        activity: { ...current, options: current.options?.map(({ id, text }) => ({ id, text })) },
+        session,
+        results: {
+          joinedCount: values.joinedCount, respondedCount: values.respondedCount, rawResponseCount: values.rawResponseCount,
+          frequencies: revealed ? values.frequencies : undefined,
+          options: revealed ? values.options?.map(({ id, text, count, percentage }) => ({ id, text, count, percentage })) : undefined,
+        },
+      });
+    };
     const requestedRound = request.query.round;
     if (requestedRound !== undefined && (typeof requestedRound !== "string" || !findRound.get(activity.id, requestedRound))) {
       response.status(404).json({ error: "session_record_not_found" });
@@ -568,7 +632,7 @@ export function createTeacherApp({
         }
       }
       const scored = options.some((option) => option.correct === 1);
-      response.json({
+      respond({
         joinedCount: joined.count,
         respondedCount: mcqResponses.length,
         rawResponseCount: mcqResponses.length,
@@ -617,7 +681,7 @@ export function createTeacherApp({
       else frequencies.set(row.normalized_text, { text: row.text, count: 1 });
     }
     const respondedCount = new Set(rows.map((row) => row.participant_id)).size;
-    response.json({
+    respond({
       joinedCount: joined.count,
       respondedCount,
       rawResponseCount: rows.length,

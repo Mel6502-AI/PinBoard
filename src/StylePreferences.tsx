@@ -1,4 +1,4 @@
-import { boardThemes, boardVariables, defaultBoardStyle, type BoardStyle } from "./board-style";
+import { boardThemes, defaultBoardStyle, type BoardStyle } from "./board-style";
 
 function contrast(first: string, second: string) {
   function luminance(hex: string) {
@@ -28,20 +28,16 @@ export function StylePreferences({ value, onChange }: { value: BoardStyle; onCha
   ];
   const lowContrast = [value.text, value.accent, ...value.answers].some((color) => contrast(color, value.background) < 4.5);
   return <div className="style-preferences">
-    <p>Choose a theme, then mix its colours to suit this question.</p>
+
     <div className="theme-presets" role="group" aria-label="Whiteboard themes">
       {boardThemes.map((theme) => <button type="button" key={theme.name} aria-pressed={JSON.stringify(theme.style) === JSON.stringify(value)} onClick={() => onChange(theme.style)}>
         <span style={{ background: theme.style.background, color: theme.style.text }}><b>Aa</b><i style={{ background: theme.style.accent }} /></span>{theme.name}
       </button>)}
     </div>
-    <div className="style-workspace">
+    <details className="custom-colors"><summary>Custom colours</summary>
       <div className="style-colours">{colors.map(({ label, color, change }) => <label key={label}>{label}<div><input type="color" aria-label={label} value={color} onChange={(event) => change(event.target.value)} /><code>{color}</code></div></label>)}</div>
-      <div className="style-preview" style={boardVariables(value)} aria-label="Whiteboard style preview">
-        <span>Scan to join</span><h3>What comes to mind?</h3>
-        <div><b>Curiosity</b><b>Ideas</b><b>Discovery</b></div>
-      </div>
-    </div>
+    </details>
     {lowContrast && <p className="contrast-note" role="status">Some colours may be hard to read against this background. Try a darker text or a lighter background.</p>}
-    <button type="button" className="button button-quiet" onClick={() => onChange(defaultBoardStyle)}>Reset to light</button>
+    <button type="button" className="text-button" onClick={() => onChange(defaultBoardStyle)}>Reset colours</button>
   </div>;
 }

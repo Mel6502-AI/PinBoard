@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fcfbf8">
+<title>PinBoard · A live classroom response board</title>
+<meta name="description" content="Try a brainstorm or a quick poll. Students answer from their phones and teachers choose when to reveal the class board.">
+<link rel="canonical" href="https://melvynkui.com/pinboard">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='%23f05a28' d='M4 6h1.5l-.3 1.2a2.5 2.5 0 0 0 4.8 1.4l.8-2.6H12a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2ZM7.6 3.5h1.9l-1.3 4a.95.95 0 0 1-1.8-.6ZM6.8 1h3.1a1.25 1.25 0 0 1 0 2.5H6.8a1.25 1.25 0 0 1 0-2.5Z'/%3E%3C/svg%3E">
+<style>
+:root{--ink:#201f1b;--muted:#67665f;--stroke:#e0ded7;--paper:#fcfbf8;--red:#ef5726;--green:#13604c;--lavender:#6555be;color:var(--ink);background:var(--paper);font:16px/1.5 "Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}
+body,h1,h2,p,ol,ul,fieldset,legend{margin:0;padding:0}
+body{max-width:1192px;margin:0 auto;padding:0 40px}
+header,nav,.button,.switch,.controls,footer,.demo-title,.tally,.dialog-title,.poll-label{display:flex;align-items:center;gap:12px}
+header,.controls,footer,.demo-title,.dialog-title,.poll-label{justify-content:space-between}
+header{padding:30px 0}
+.mark{width:139px;height:auto}
+nav{gap:25px}
+a{color:inherit;text-decoration:none}
+button,input{font:inherit;color:inherit;min-width:0}
+button,fieldset{border:0}
+button{cursor:pointer;background:transparent;padding:0}
+button,a{touch-action:manipulation;transition:background .16s,color .16s,box-shadow .16s}
+button:disabled{cursor:default}
+button,a,input{outline-offset:4px}
+:focus-visible{outline:3px solid #6051b4}
+[hidden]{display:none!important}
+svg{display:block;flex:none}
+.icon{height:19px;width:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.button,.plain,footer{font-size:.91rem;line-height:1.38;font-weight:550;letter-spacing:-.014em}
+.button{padding:11px 16px;min-height:43px;border-radius:12px;justify-content:center;gap:8px;white-space:nowrap}
+.outline{border:1px solid var(--stroke);background:white}
+.outline:hover{background:#f2f1ed}
+.plain{padding:8px 0}
+.plain:hover,footer a:hover{text-decoration:underline;text-underline-offset:4px}
+.hero{text-align:center;padding:clamp(24px,5vh,72px) 0 clamp(32px,5vh,60px)}
+h1{font-size:clamp(3.1rem,6.3vw,5.6rem);font-weight:625;line-height:1.06;letter-spacing:-.046em;word-spacing:.025em}
+h1 em{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.054em;font-size:1.11em;position:relative;line-height:1}
+h1 svg{position:absolute;bottom:-.08em;width:100%;left:0;height:.17em;overflow:visible;z-index:-1}
+.hero p{margin:26px auto 0;max-width:53ch;color:#585850;font-size:clamp(1rem,1.45vw,1.17rem);letter-spacing:-.018em;line-height:1.5;text-wrap:balance}
+.sandbox{display:grid;grid-template-columns:34% minmax(0,1fr);border:1px solid var(--stroke);border-radius:24px;box-shadow:0 12px 35px #34281708,0 2px 5px #352e2205;overflow:hidden;background:white}
+.ask,.wall{min-width:0}
+.ask{padding:31px 30px 23px;display:flex;flex-direction:column;min-height:408px}
+.switch{border-radius:12px;background:#f2f2ee;gap:3px;padding:4px;display:grid;grid-template-columns:1.1fr 1fr}
+.switch button{display:flex;align-items:center;gap:7px;justify-content:center;color:var(--muted);font-size:.89rem;line-height:1.3;letter-spacing:-.02em;font-weight:575;border-radius:9px;padding:11px 5px;min-height:41px}
+.switch button[aria-pressed=true]{box-shadow:0 1px 4px #211f1719,0 0 1px #211f171a;background:white;color:var(--ink)}
+.switch .icon{height:17px;width:17px}
+.ask h2{margin:30px 0 25px;letter-spacing:-.035em;line-height:1.2;font-size:clamp(1.6rem,2.3vw,1.92rem);font-weight:625;text-wrap:balance}
+form{display:flex;flex-direction:column;gap:12px;flex:1}
+input[type=text]{width:100%;height:53px;border:1px solid #d9d8d2;background:#fff;border-radius:12px;padding:10px 14px;letter-spacing:-.016em}
+input::placeholder{color:#73736b}
+.submit{background:var(--ink);color:white;min-height:50px;font-size:1rem}
+.submit:hover{background:#3a3934}
+.feedback{font-size:.84rem;color:var(--muted);line-height:1.45;margin-top:17px;min-height:2.85em;text-wrap:pretty}
+.feedback.ok{color:var(--green)}
+.feedback.error{color:#a72f12}
+.wall{position:relative;border-left:1px solid var(--stroke);background-color:#f6f5ee;background-image:radial-gradient(#dbd9cc 1px,transparent 1.1px);background-size:19px 19px;background-position:center;display:flex;flex-direction:column;padding:20px 25px 24px}
+.controls{position:relative;z-index:1;flex-wrap:wrap;gap:10px;font-size:.89rem;font-weight:590;letter-spacing:-.01em}
+.tally{gap:8px;padding:7px 5px}
+.tally b{font-weight:650}
+.controls .button{font-size:.86rem;min-height:40px;border-radius:10px;padding:8px 12px}
+.controls .icon{width:17px;height:17px}
+.tools{display:flex;gap:8px}
+.tools .reset{padding:8px;width:40px}
+.answers{flex:1;display:grid;align-items:center}
+.cards{list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:25px 26px;padding:20px 4.5% 13px}
+.note{position:relative;min-width:0;padding:14px 8px 12px;min-height:128px;display:flex;flex-direction:column;gap:7px;align-items:center;justify-content:center;text-align:center;
+  border-radius:3px 4px 7px 3px;box-shadow:0 1px 2px #201f1c0a,0 6px 7px -3px #3a301b1c,0 13px 12px -10px #402f1529;
+  background:var(--color);transform:rotate(var(--tilt));font-weight:590;letter-spacing:-.032em;font-size:clamp(.9rem,1.44vw,1.22rem);line-height:1.24;overflow-wrap:anywhere}
+.note:nth-child(1){--color:#ffe997;--tilt:-4deg}
+.note:nth-child(2){--color:#ded6ff;--tilt:2.8deg}
+.note:nth-child(3){--color:#c5ecdc;--tilt:-2.5deg}
+.note:nth-child(4){--color:#ffd3bf;--tilt:2.8deg}
+.note:nth-child(5){--color:#cde6ff;--tilt:-2deg}
+.note:nth-child(6){--color:#ffe8a2;--tilt:3deg}
+.note:not(.blank)::before{content:"";width:13px;height:13px;position:absolute;top:-3px;left:calc(50% - 6px);border-radius:50%;background:radial-gradient(circle at 32% 25%,#ffb689 1px,#ff7345 2px,#f05625 6px,#c33c14 9px);box-shadow:0 1px 0 #942c0f,1px 4px 3px #602f133b}
+.note svg{width:44px;height:44px;fill:none;stroke:#343127;stroke-width:2.1;stroke-linejoin:round;stroke-linecap:round;max-width:65%}
+.note sup{font-size:.7em;margin-left:.32em;vertical-align:middle;font-weight:490;color:#504d46}
+.blank{transform:rotate(1.6deg);background:#ffffff57;box-shadow:none;border:1.7px dashed #bcb9ad;border-radius:6px;color:#666259;font-size:.94rem;font-weight:490}
+.blank button{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;gap:10px;width:100%;letter-spacing:-.02em}
+.blank:hover{background:#ffffffb5}
+.blank svg{width:28px;height:28px;stroke:#686459}
+.new{animation:pin .3s ease-out}
+@keyframes pin{from{opacity:0;transform:translateY(-12px) rotate(-7deg)}}
+footer{padding:28px 0 32px;color:var(--muted);font-size:.89rem;font-weight:425;gap:1rem}
+footer a{display:inline-flex;align-items:center;gap:6px;font-weight:530;color:var(--ink);flex:none}
+footer svg.icon{width:16px}
+#poll{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-width:0}
+#poll label{display:flex;align-items:center;gap:7px;padding:9px 10px;border:1px solid var(--stroke);border-radius:10px;cursor:pointer;font-weight:500;font-size:.91rem}
+#poll label:has(:checked){color:#40388c;border-color:#786cce;background:#f3f1ff}
+#poll input{width:15px;height:15px;accent-color:#5147ad;margin:0}
+.chart{list-style:none;padding:22px 5% 12px;display:grid;gap:19px}
+.poll-label{font-size:1.03rem;font-weight:580;letter-spacing:-.03em;margin:0 0 6px}
+.poll-label b{font-variant-numeric:tabular-nums;font-weight:640}
+.track{height:18px;border-radius:6px;background:#e8e6db;overflow:hidden}
+.track i{display:block;height:100%;border-radius:6px;transition:width .3s ease;background:#8d7bd7}
+.chart li:nth-child(2) i{background:#38997b}
+.chart li:nth-child(3) i{background:#eda842}
+.chart li:nth-child(4) i{background:#e7815b}
+.cover{padding:36px 20px;display:grid;justify-items:center;gap:10px;text-align:center;color:var(--muted)}
+.cover .icon{width:38px;height:38px}
+.cover b{font-size:1.25rem;letter-spacing:-.025em;color:var(--ink)}
+.cover p{max-width:33ch}
+dialog{max-width:min(475px,calc(100% - 28px));padding:29px;color:var(--ink);border:0;border-radius:22px;box-shadow:0 14px 55px #18150825}
+dialog::backdrop{background:#1815085e}
+.dialog-title{letter-spacing:-.05em}
+.dialog-title button{margin-right:-8px;padding:9px}
+dialog ol{margin:1.4rem 0;padding-left:1.3rem}
+dialog li{padding-left:.32rem;margin-bottom:.9rem}
+dialog p{font-size:.9rem;color:var(--muted);margin-bottom:1.5rem}
+.sr{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}
+@media(min-width:781px){
+  .hero p span{display:block}
+}
+@media(min-width:781px) and (max-height:830px){
+  header{padding:18px 0}
+  .hero{padding:14px 0 29px}
+  h1{font-size:clamp(3.1rem,5.7vw,4.9rem)}
+  .hero p{font-size:1.06rem;margin-top:21px}
+  .ask{min-height:388px;padding-block:25px 18px}
+  .ask h2{margin:23px 0 20px}
+  .note{min-height:116px}
+  .wall{padding-block:18px}
+  footer{padding:20px 0}
+}
+@media(max-width:1000px){
+  body{padding:0 28px}
+  .sandbox{grid-template-columns:36% minmax(0,1fr)}
+  .ask{padding:25px 21px;min-height:375px}
+  .ask h2{font-size:1.55rem}
+  .wall{padding:19px}
+  .cards{padding:22px 1.5% 10px;gap:20px 16px}
+  .note{min-height:112px;font-size:1rem}
+  .controls .button{font-size:.82rem}
+  .switch button{font-size:.85rem}
+  .switch .icon{display:none}
+}
+@media(max-width:780px){
+  body{max-width:640px;padding:0 20px}
+  header{padding:21px 0}
+  .mark{width:120px}
+  nav{gap:16px}
+  .hero{padding:24px 0 31px}
+  .hero p{max-width:41ch;margin-top:18px}
+  .sandbox{grid-template-columns:100%;border-radius:19px}
+  .ask{min-height:auto;padding:22px}
+  .ask h2{margin:19px 0;font-size:1.52rem;max-width:95%}
+  .switch button{font-size:.94rem}
+  .switch .icon{display:block}
+  form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+  #poll{grid-column:1/-1;grid-template-columns:1fr 1fr}
+  #poll:not([hidden])+.submit{grid-column:1/-1}
+  .feedback{margin-top:11px;min-height:0}
+  .wall{border:0;border-top:1px solid var(--stroke);min-height:320px}
+  .controls{gap:6px}
+  .tools{gap:6px}
+  .note{min-height:103px;font-size:.92rem}
+  .note svg{height:34px;width:34px}
+  footer{align-items:start;font-size:.84rem}
+}
+@media(max-width:530px){
+  body{padding:0 15px}
+  .mark{width:106px}
+  header{padding:18px 0}
+  nav{gap:12px}
+  .plain,nav .button{font-size:.83rem}
+  nav .button{min-height:39px;padding:8px 10px;gap:5px}
+  nav .icon{width:15px;height:15px}
+  .hero{padding:19px 0 25px}
+  h1{font-size:clamp(2.4rem,11.4vw,3.35rem);max-width:12ch;margin:auto;line-height:1.08}
+  .hero p{font-size:.95rem;margin-top:17px;max-width:35ch;text-wrap:pretty}
+  .ask{padding:15px}
+  .ask h2{font-size:1.42rem;margin:17px 0}
+  .switch button{font-size:.87rem;gap:6px}
+  input[type=text]{height:48px;padding:8px 11px}
+  .submit{min-height:48px;padding-inline:15px;font-size:.93rem}
+  .submit .icon{height:17px;width:17px}
+  .wall{padding:12px 12px 16px;min-height:285px}
+  .tally{padding:0;gap:4px;font-size:.83rem}
+  .controls .button{padding:7px 9px;gap:6px}
+  .controls .tally .icon{display:none}
+  .note{padding:9px 4px 6px;min-height:91px;gap:5px;font-size:clamp(.73rem,3.35vw,.94rem)}
+  .cards{gap:17px 9px;padding:20px 1% 6px}
+  .note svg{height:32px;width:32px}
+  .note:not(.blank)::before{width:10px;height:10px;top:-3px}
+  .blank button{gap:6px}
+  .blank svg{width:20px;height:20px}
+  .poll-label{font-size:.94rem}
+  .track{height:14px}
+  .chart{padding:15px 2% 5px;gap:13px}
+  footer{display:grid;gap:9px;padding:20px 4px 25px}
+}
+@media(max-width:370px){
+  nav .icon,.switch .icon,.tools .reveal .icon{display:none}
+  nav{gap:9px}
+  .mark{width:96px}
+  nav .button,.plain{font-size:.77rem}
+  .note{font-size:.74rem}
+  .note sup{margin-left:.15em}
+  .controls .button{font-size:.76rem}
+  .controls .reset{width:36px}
+  .submit{padding-inline:10px}
+  #poll label{font-size:.83rem}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+  <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M9 5q8-2 13 7l-3 4M6 6l-4 6q6 10 15 6m-7-8q-3 5 4 4"/></symbol>
+  <symbol id="passport" viewBox="0 0 48 48"><g transform="rotate(-9 24 24)"><path d="M13 5h23q3 0 3 3v32q0 3-3 3H13a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4Zm1 0v38"/><circle cx="26" cy="21" r="9"/><path d="M17 21h18m-9-9q-8 9 0 18 8-9 0-18M21 35h10"/></g></symbol>
+  <symbol id="camera" viewBox="0 0 48 48"><g transform="rotate(7 24 24)"><path d="M7 14h9l3-6h12l3 6h7q4 0 4 4v17q0 4-4 4H7q-4 0-4-4V18q0-4 4-4ZM8 10h4M3 21h11m22 0h9"/><circle cx="25" cy="26" r="10"/><path d="M20 26a5 5 0 0 1 5-5m12-3h2"/></g></symbol>
+  <symbol id="snacks" viewBox="0 0 48 48"><g transform="rotate(-8 24 24)"><path d="M13 7h24l-2 7 3 20-2 8H10l2-7-2-21 3-7ZM11 13h24M12 36h25M15 9v2m4-2v2m4-2v2m4-2v2m4-2v2"/><path d="M20 18c5-2 13 3 10 9s-10 6-13 1-2-8 3-10Zm-3 9q7 0 9-7"/></g></symbol>
+  <symbol id="book" viewBox="0 0 48 48"><path d="M24 13Q14 6 4 9v28q10-3 20 3 10-6 20-3V9q-11-3-20 4v27M9 16l9 2m-9 4 9 2m-9 4 5 1m16-11 9-2m-9 8 9-2m-9 8 5-1"/></symbol>
+  <symbol id="shades" viewBox="0 0 48 48"><g transform="rotate(-10 24 24)"><path d="m3 20 6-9 5 1m31 8-6-9-5 1M1 21h3m40 0h3M20 23q4-4 8 0M4 20q9-3 16 1 1 12-6 12-10 1-10-13Zm24 1q9-4 16-1 0 13-10 13-7 0-6-12Zm-19 6 4-4m20 4 4-4"/></g></symbol>
+  <symbol id="spark" viewBox="0 0 48 48"><path d="M21 5q0 17 16 19-14 3-16 18-4-16-17-18Q18 20 21 5ZM36 4v12m-6-6h12m-7 24 7 7m-7 0 7-7"/></symbol>
+</svg>
+<header>
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 152.12 32" class="mark" role="img" aria-labelledby="title">
+  <title id="title">PinBoard</title>
+  <path fill="#f05a28" transform="scale(2)" d="M4 6h1.5l-.3 1.2a2.5 2.5 0 0 0 4.8 1.4l.8-2.6H12a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2ZM7.6 3.5h1.9l-1.3 4a.95.95 0 0 1-1.8-.6ZM6.8 1h3.1a1.25 1.25 0 0 1 0 2.5H6.8a1.25 1.25 0 0 1 0-2.5Z"/>
+  <g fill="#171711" transform="translate(39 25) scale(0.01220703125 -0.01220703125)">
+    <path transform="translate(0)" d="M782 530H469V0H163V1474H805Q1027 1474 1159.0 1360.0Q1291 1246 1291 1007Q1291 746 1159.0 638.0Q1027 530 782 530ZM926 837Q986 890 986 1005Q986 1120 925.5 1169.0Q865 1218 756 1218H469V784H756Q865 784 926 837Z"/>
+    <path transform="translate(1366)" d="M426 1090V0H137V1090ZM426 1483V1220H137V1483Z"/>
+    <path transform="translate(1935)" d="M646 879Q501 879 447 756Q419 691 419 590V0H135V1088H410V929Q465 1013 514 1050Q602 1116 737 1116Q906 1116 1013.5 1027.5Q1121 939 1121 734V0H829V663Q829 749 806 795Q764 879 646 879Z"/>
+    <path transform="translate(3186)" d="M829 0H161V1474H877Q1148 1470 1261 1317Q1329 1223 1329 1092Q1329 957 1261 875Q1223 829 1149 791Q1262 750 1319.5 661.0Q1377 572 1377 445Q1377 314 1311 210Q1269 141 1206 94Q1135 40 1038.5 20.0Q942 0 829 0ZM822 649H455V256H817Q914 256 968 282Q1066 330 1066 466Q1066 581 971 624Q918 648 822 649ZM975 930Q1035 966 1035 1059Q1035 1162 955 1195Q886 1218 779 1218H455V893H817Q914 893 975 930Z"/>
+    <path transform="translate(4665)" d="M1042 952Q1180 779 1180 543Q1180 303 1042.0 132.5Q904 -38 623 -38Q342 -38 204.0 132.5Q66 303 66 543Q66 779 204.0 952.0Q342 1125 623 1125Q904 1125 1042 952ZM622 884Q497 884 429.5 795.5Q362 707 362 543Q362 379 429.5 290.0Q497 201 622 201Q747 201 814.0 290.0Q881 379 881 543Q881 707 814.0 795.5Q747 884 622 884Z"/>
+    <path transform="translate(5916)" d="M174 972Q287 1116 562 1116Q741 1116 880 1045Q1019 974 1019 777V277Q1019 225 1021 151Q1024 95 1038.0 75.0Q1052 55 1080 42V0H770Q757 33 752.0 62.0Q747 91 744 128Q685 64 608 19Q516 -34 400 -34Q252 -34 155.5 50.5Q59 135 59 290Q59 491 214 581Q299 630 464 651L561 663Q640 673 674 688Q735 714 735 769Q735 836 688.5 861.5Q642 887 552 887Q451 887 409 837Q379 800 369 737H94Q103 880 174 972ZM386 206Q426 173 484 173Q576 173 653.5 227.0Q731 281 734 424V530Q707 513 679.5 502.5Q652 492 604 483L540 471Q450 455 411 432Q345 393 345 311Q345 238 386 206Z"/>
+    <path transform="translate(7055)" d="M681 827Q509 827 450 715Q417 652 417 521V0H130V1090H402V900Q468 1009 517 1049Q597 1116 725 1116Q733 1116 738.5 1115.5Q744 1115 763 1114V822Q736 825 715.0 826.0Q694 827 681 827Z"/>
+    <path transform="translate(7852)" d="M1125 1472V0H848V151Q787 54 709.0 10.0Q631 -34 515 -34Q324 -34 193.5 120.5Q63 275 63 517Q63 796 191.5 956.0Q320 1116 535 1116Q634 1116 711.0 1072.5Q788 1029 836 952V1472ZM357 538Q357 387 417 297Q476 206 597 206Q718 206 781.0 296.0Q844 386 844 529Q844 729 743 815Q681 867 599 867Q474 867 415.5 772.5Q357 678 357 538Z"/>
+  </g>
+</svg>
+  <nav aria-label="PinBoard">
+    <button id="about" class="plain" type="button">How it works</button>
+    <a class="button outline" href="https://github.com/Mel6502-AI/PinBoard">GitHub <svg aria-hidden="true" class="icon"><use href="#arrow"/></svg></a>
+  </nav>
+</header>
+<main>
+  <section class="hero">
+    <h1>Ask once. Hear <em>everyone.<svg viewBox="0 0 290 18" preserveAspectRatio="none" aria-hidden="true"><path d="M4 14Q130 -3 285 8Q162 1 50 14" fill="none" stroke="#f37949" stroke-width="4" stroke-linecap="round"/></svg></em></h1>
+    <p>Students scan a QR code to answer on their phones. <span>You choose when to reveal the results.</span></p>
+  </section>
+  <section class="sandbox" aria-label="Interactive classroom demo">
+    <div class="ask">
+      <div class="switch" role="group" aria-label="Sample activity">
+        <button type="button" id="brainstorm" aria-pressed="true">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 17c0-4-4-4-4-9a7 7 0 1 1 14 0c0 5-4 5-4 9zm1 3h4m-3 3h2M9 8l3 3 3-3m-3 3v6"/></svg>Brainstorm
+        </button>
+        <button type="button" id="choice" aria-pressed="false">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21h18M6 16V9m6 7V3m6 13v-5"/></svg>Poll
+        </button>
+      </div>
+      <h2 id="question">What’s one thing you’d pack for a trip?</h2>
+      <form aria-labelledby="question" autocomplete="off">
+        <input id="word" type="text" aria-label="Your answer" required maxlength="32" placeholder="Your answer" spellcheck="false">
+        <fieldset id="poll" hidden><legend class="sr">Choose one answer</legend></fieldset>
+        <button class="button submit" type="submit"><span id="send">Pin answer</span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+        </button>
+      </form>
+      <p class="feedback" role="status">Try the demo. Your answer stays in this tab.</p>
+    </div>
+    <div class="wall">
+      <div class="controls">
+        <span class="tally"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M17 5a4 4 0 0 1 0 7m5 8v-2q0-3-4-4"/><circle cx="9" cy="7" r="4"/></svg><span id="count">Class board</span></span>
+        <div class="tools">
+          <button type="button" class="button outline reveal" aria-controls="answers">
+            <svg class="icon" aria-hidden="true"><use href="#eye-off"/></svg><span>Hide answers</span>
+          </button>
+          <button type="button" class="button outline reset" title="Reset demo" aria-label="Reset demo">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 0 5M4 4v6h6"/></svg>
+          </button>
+        </div>
+      </div>
+      <section id="answers" class="answers" aria-label="Class board">
+        <ul class="cards"></ul>
+        <ul class="chart" hidden></ul>
+        <div class="cover" hidden><svg class="icon" aria-hidden="true"><use href="#eye-off"/></svg><b>Answers are hidden</b><p>Students can keep answering until you’re ready to reveal the board.</p></div>
+      </section>
+      <noscript>Enable JavaScript to try the sample classroom.</noscript>
+    </div>
+  </section>
+</main>
+<footer>
+  <p>I built PinBoard for my IELTS Listening students.</p>
+  <a href="https://melvynkui.com/projects#web"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>More projects</a>
+</footer>
+<dialog aria-labelledby="instructions">
+  <div class="dialog-title">
+    <h2 id="instructions">Use PinBoard in class</h2>
+    <button type="button" aria-label="Close" id="close"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></svg></button>
+  </div>
+  <ol>
+    <li><strong>Ask a question.</strong> Open Teacher Studio on your computer and choose a brainstorm or multiple-choice activity.</li>
+    <li><strong>Share the QR code.</strong> Students join on their phones without an account.</li>
+    <li><strong>Reveal the board.</strong> Review responses privately, hide individual ideas or pause answers before showing the class.</li>
+  </ol>
+  <p>This page uses sample answers. The full app saves activities and responses on the teacher’s computer.</p>
+  <a class="button submit" href="https://github.com/Mel6502-AI/PinBoard#quick-start">Set up PinBoard <svg aria-hidden="true" class="icon"><use href="#arrow"/></svg></a>
+</dialog>
+<script>
+(() => {
+  const $ = selector => document.querySelector(selector);
+  const form = $("form"), input = $("#word"), poll = $("#poll"), message = $(".feedback");
+  const sample = [["Passport",4,"passport"], ["Camera",2,"camera"], ["Snacks",3,"snacks"], ["A book",1,"book"], ["Shades",2,"shades"]];
+  const choices = [["Train",6],["Plane",3],["Car",2],["Ferry",1]];
+  const questions = [$("#question").textContent,"How would you like to travel?"];
+  const tip = message.textContent;
+  let mode = 0, hidden = false, answer = "", vote = -1;
+
+  function status(text, kind = "") {
+    message.textContent = text;
+    message.className = "feedback " + kind;
+  }
+
+  function make(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  choices.forEach(([name], i) => {
+    const label = make("label");
+    const radio = make("input");
+    radio.type = "radio";
+    radio.name = "travel";
+    radio.value = String(i);
+    radio.required = true;
+    label.append(radio, name);
+    poll.append(label);
+    const row = make("li"), caption = make("div","poll-label");
+    caption.append(name,make("b"));
+    const track = make("div","track");
+    track.append(make("i"));
+    row.append(caption,track);
+    $(".chart").append(row);
+  });
+
+  function notes(animate) {
+    const cards = $(".cards");
+    const list = sample.map(row => row.slice());
+    const match = list.find(row => row[0].toLowerCase() === answer.toLowerCase());
+    if (answer && match) match[1]++;
+    else if (answer) list.push([answer,1,"spark"]);
+    cards.replaceChildren();
+    for (const [name, number, icon] of list) {
+      const li = make("li","note");
+      if (animate && name.toLowerCase() === answer.toLowerCase()) li.classList.add("new");
+      const svg = document.createElementNS("http://www.w3.org/2000/svg","svg");
+      svg.setAttribute("aria-hidden","true");
+      const use = document.createElementNS(svg.namespaceURI,"use");
+      use.setAttribute("href","#" + icon);
+      svg.append(use);
+      const caption = make("span","",name);
+      if (number > 1) caption.append(make("sup","","×" + number));
+      li.append(svg,caption);
+      cards.append(li);
+    }
+    if (!answer || match) {
+      const empty = make("li","note blank");
+      const button = make("button");
+      button.type = "button";
+      button.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg>';
+      button.append(answer ? "Edit answer" : "Your answer");
+      button.addEventListener("click", () => { input.focus(); input.select(); });
+      empty.append(button);
+      cards.append(empty);
+    }
+    return list.reduce((n, row) => n + row[1], 0);
+  }
+
+  function results() {
+    const total = choices.reduce((n, row) => n + row[1],0) + Number(vote >= 0);
+    [...$(".chart").children].forEach((li, i) => {
+      const count = choices[i][1] + Number(vote === i);
+      const percent = Math.round(100 * count / total);
+      li.querySelector("b").textContent = percent + "%";
+      li.querySelector("i").style.width = percent + "%";
+    });
+    return total;
+  }
+
+  function render(animate = false) {
+    $("#brainstorm").setAttribute("aria-pressed", String(!mode));
+    $("#choice").setAttribute("aria-pressed", String(!!mode));
+    $("#question").textContent = questions[mode];
+    poll.hidden = poll.disabled = !mode;
+    input.hidden = input.disabled = !!mode;
+    $("#send").textContent = mode ? (vote >= 0 ? "Update vote" : "Vote") : (answer ? "Update" : "Pin answer");
+    $(".cover").hidden = !hidden;
+    $(".cards").hidden = !!mode || hidden;
+    $(".chart").hidden = !mode || hidden;
+    $(".reveal span").textContent = hidden ? "Reveal answers" : "Hide answers";
+    $(".reveal use").setAttribute("href",hidden ? "#eye" : "#eye-off");
+    $("#count").textContent = mode ? results() + " votes" : notes(animate) + " answers";
+  }
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    if (mode) vote = Number(new FormData(form).get("travel"));
+    else {
+      if (!input.value.trim()) {
+        status("Enter a word or short phrase.","error");
+        input.focus();
+        return;
+      }
+      answer = input.value.trim();
+      input.value = answer;
+    }
+    render(true);
+    status(hidden ? "Saved. Reveal the board to see the results." : mode ? "Vote counted. Choose another option to change it." :
+      "Answer pinned. Change it anytime.","ok");
+  });
+  form.addEventListener("input", () => status("Send your answer to update the board."));
+  for (const [i, id] of ["#brainstorm", "#choice"].entries()) {
+    $(id).addEventListener("click", () => { mode = i; render(); status(tip); });
+  }
+  $(".reveal").addEventListener("click", () => {
+    hidden = !hidden;
+    render();
+    status(hidden ? "The class can keep answering in private." : "The class can now see the results.");
+  });
+  $(".reset").addEventListener("click", () => {
+    form.reset();
+    answer = ""; vote = -1; hidden = false;
+    render();
+    status("Demo reset. Only sample answers remain.");
+  });
+  $("#about").addEventListener("click", () => $("dialog").showModal());
+  $("#close").addEventListener("click", () => $("dialog").close());
+  render();
+})();
+</script>
+</body>
+</html>

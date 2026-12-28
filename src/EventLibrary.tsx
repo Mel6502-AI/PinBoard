@@ -1,4 +1,12 @@
-import { CSSProperties, DragEvent, FormEvent, ReactNode, useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties, type DragEvent, type FormEvent } from "react";
+import {
+  Archive, ArchiveRestore, ArrowUpDown, ChevronRight, CirclePlus, Copy,
+  Ellipsis, Folder, FolderInput, FolderPlus, Info, Lightbulb, ListChecks, MonitorPlay, Palette,
+  Pencil, Plus, RotateCcw, Search, Trash2,
+} from "lucide-react";
+import { activityType, api, studioPath, useResource, type Activity, type LiveSession } from "./api";
+import { Dialog, ErrorBox, Header } from "./ui";
+import { ActivityArt } from "./ActivityArt";
 
 export type LibraryItem = {
   id: string; kind: "folder" | "event"; name: string; parentId: string | null;
@@ -7,26 +15,9 @@ export type LibraryItem = {
   type: string | null; state: string | null; responseCount: number;
 };
 type Item = LibraryItem;
-type Request = <T>(path: string, options?: RequestInit) => Promise<T>;
 type View = "events" | "archive" | "bin";
-type Dialog = { kind: "folder" | "rename" | "move"; item?: Item };
-type IconName = "folder" | "event" | "bin" | "archive" | "edit" | "plus" | "move" | "restore" | "grip" | "chevron";
-
-export function LibraryIcon({ name }: { name: IconName }) {
-  const paths: Record<IconName, string> = {
-    folder: "M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v11H3V7Z",
-    event: "M6 3h9l4 4v14H6V3Zm8 0v5h5M9 12h7M9 16h5",
-    bin: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7",
-    archive: "M4 4h16v4H4V4Zm2 4v12h12V8M10 12h4",
-    edit: "m5 16-1 4 4-1L20 7l-3-3L5 16Zm10-10 3 3",
-    plus: "M12 4v16M4 12h16",
-    move: "M3 7V4h7l2 3h9v13H3V7Zm6 7h8m-3-3 3 3-3 3",
-    restore: "M5 9a8 8 0 1 1-1 7M5 4v5h5",
-    grip: "M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01",
-    chevron: "m9 5 7 7-7 7",
-  };
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
-}
+type Action = "folder" | "rename" | "move" | "menu" | "info" | "trash" | "archive";
+type LibraryDialog = { kind: Action; item?: Item };
 
 const date = (value: string) => new Date(value).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
@@ -54,23 +45,24 @@ export function groupLibraryItems(items: LibraryItem[], view: View = "events", s
   return childrenByParent;
 }
 
-export function EventLibrary({ brand, request }: { brand: ReactNode; request: Request }) {
+export function EventLibrary() {
+  const live = useResource<LiveSession>("/api/relay/session", 5000);
+  const activeId = live.data?.activityId;
   const [items, setItems] = useState<Item[]>([]);
   const [view, setView] = useState<View>("events");
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [sort, setSort] = useState("updated");
   const [query, setQuery] = useState("");
-  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [dialog, setDialog] = useState<LibraryDialog | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [info, setInfo] = useState<string | null>(null);
   const [dragged, setDragged] = useState<Item | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
 
   async function load() {
     try {
-      const data = await request<{ items: Item[] }>("/api/library");
+      const data = await api<{ items: Item[] }>("/api/library");
       setItems(data.items);
       setError("");
     } catch { setError("Couldn’t load your events. Check that PinBoard is running."); }
@@ -81,11 +73,16 @@ export function EventLibrary({ brand, request }: { brand: ReactNode; request: Re
   async function change(item: Item, action: string, extra = {}) {
     setBusy(true);
     try {
-      await request("/api/library/" + item.id, {
+      await api("/api/library/" + item.id, {
         method: "PATCH", headers: { "content-type": "application/json" },
         body: JSON.stringify({ action, ...extra }),
       });
+      if (action === "move" && "parentId" in extra && typeof extra.parentId === "string") {
+        const id = extra.parentId;
+        setExpanded(prev => ({ ...prev, [id]: true }));
+      }
       await load();
+      live.refresh();
       setDialog(null);
     } catch { setError("Couldn’t update this item. Check the destination folder and try again."); }
     finally { setBusy(false); }
@@ -95,6 +92,14 @@ export function EventLibrary({ brand, request }: { brand: ReactNode; request: Re
     event.preventDefault();
     if (!dialog) return;
     const data = new FormData(event.currentTarget);
+    if ((dialog.kind === "trash" || dialog.kind === "archive") && dialog.item) {
+      await change(dialog.item, dialog.kind);
+      return;
+    }
+    if (dialog.kind !== "move" && !String(data.get("name") ?? "").trim()) {
+      setError("Enter a name.");
+      return;
+    }
     if (dialog.kind === "move" && dialog.item) {
       await change(dialog.item, "move", { parentId: data.get("parentId") || null });
     } else if (dialog.kind === "rename" && dialog.item) {
@@ -102,7 +107,7 @@ export function EventLibrary({ brand, request }: { brand: ReactNode; request: Re
     } else {
       setBusy(true);
       try {
-        await request("/api/library/folders", {
+        await api("/api/library/folders", {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify({ name: data.get("name"), parentId: dialog.item?.id ?? null }),
         });
@@ -116,7 +121,7 @@ export function EventLibrary({ brand, request }: { brand: ReactNode; request: Re
       finally { setBusy(false); }
     }
   }
-  function switchView(next: View) { setView(next); setExpanded({}); setInfo(null); setQuery(""); }
+  function switchView(next: View) { setView(next); setExpanded({}); setSort("updated"); setError(""); setQuery(""); }
   function descendants(id: string): string[] {
     return [id, ...items.filter((item) => item.parentId === id).flatMap((item) => descendants(item.id))];
   }
@@ -154,7 +159,7 @@ export function EventLibrary({ brand, request }: { brand: ReactNode; request: Re
     setDropTarget(null);
   }
 
-  function startDrag(event: DragEvent<HTMLTableRowElement>, item: Item) {
+  function startDrag(event: DragEvent<HTMLLIElement>, item: Item) {
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("application/x-pinboard-item", item.id);
     setDragged(item);
@@ -188,57 +193,150 @@ export function EventLibrary({ brand, request }: { brand: ReactNode; request: Re
     };
   }
 
-  return <main className="event-library">
-    <header className="library-brand"><a href="/" aria-label="PinBoard home">{brand}</a></header>
-    <div className="library-heading"><div><h1>Your events.</h1></div><a className="button button-primary" href="/studio?new=1"><LibraryIcon name="plus" />Create event</a></div>
-    <section className="library-browser" aria-label="Event library">
-      <div className="library-toolbar">
-        <div className="library-views" role="group" aria-label="Library view">
-          <button aria-pressed={view === "events"} onClick={() => switchView("events")} {...folderDropProps(null)}>Events</button>
-          <button aria-pressed={view === "archive"} onClick={() => switchView("archive")}><LibraryIcon name="archive" />Archive</button>
-          <button aria-pressed={view === "bin"} onClick={() => switchView("bin")}><LibraryIcon name="bin" />Bin{binned > 0 && <span>{binned}</span>}</button>
-        </div>
-        <div className="library-controls">
-          <input aria-label="Search library" type="search" placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)} />
-          <label>Sort by<select value={sort} onChange={(event) => setSort(event.target.value)}><option value="updated">Last modified</option><option value="name">Name</option><option value="created">Date created</option><option value="type">Event type</option>{view === "bin" && <option value="expires">Expiry date</option>}</select></label>
-          {view === "events" && <button className="folder-create" aria-label="Create folder" onClick={() => { setError(""); setDialog({ kind: "folder" }); }}><LibraryIcon name="folder" />Create folder</button>}
-        </div>
+function open(kind: Action, item?: Item) {
+    setError("");
+    setDialog({ kind, item });
+  }
+
+  async function duplicate(item: Item) {
+    setBusy(true);
+    try {
+      const copy = await api<Activity>("/api/activities/" + item.id + "/duplicate", { method: "POST" });
+      window.location.assign(studioPath(copy.id) + "&panel=edit");
+    } catch {
+      setError("Couldn’t duplicate this activity. Try again.");
+      setBusy(false);
+    }
+  }
+
+  const selected = dialog?.item;
+  const affected = selected && activeId && descendants(selected.id).includes(activeId);
+  const isEvent = selected?.kind === "event";
+  const empty = view === "bin" ? "The bin is empty" : view === "archive" ? "No archived activities" : "Your saved activities will appear here.";
+  const dialogTitle = dialog && {
+    folder: selected ? "New subfolder" : "New folder", rename: "Rename", move: "Move to folder",
+    menu: selected?.name ?? "", info: "Details", archive: "Archive activity?", trash: "Move to bin?",
+  }[dialog.kind];
+  function folderName(item: Item): string {
+    const parent = items.find(other => other.id === item.parentId);
+    return (parent ? folderName(parent) + " / " : "") + item.name;
+  }
+  return <>
+    <Header>
+      {activeId && <a className="status live" href={studioPath(activeId)}>Live activity <ChevronRight /></a>}
+    </Header>
+    <main className="wrap library">
+      <h1>Start an activity</h1>
+      <div className="starters">
+        {(["brainstorm", "mcq"] as const).map(type => <a key={type} className={"starter " + type} href={"/studio?new=1&type=" + type}>
+          <ActivityArt type={type} />
+          <div><h2>{activityType(type)}</h2>
+            <p>{type === "mcq" ? "Run a poll or a quick quiz." : "Turn answers into a word cloud."}</p>
+          </div><span className="starter-plus"><Plus /></span>
+        </a>)}
       </div>
-      {view === "bin" && <p className="bin-notice">Items stay in the bin for one month, then are permanently deleted. Restore a folder to recover the events inside it.</p>}
-      {view === "archive" && <p className="bin-notice">Archived events keep their settings and answers. Unarchive an event to use it again.</p>}
-      {error && !dialog && <p className="library-error" role="alert">{error}<button onClick={() => void load()}>Retry</button></p>}
-      <div className="library-table-wrap"><table className="library-table"><thead><tr><th>Name</th><th>Details</th><th>{view === "bin" ? "Expires" : "Modified"}</th><th><span className="sr-only">Actions</span></th></tr></thead><tbody>
-        {rows.map(({ item, depth }) => <tr key={item.id} draggable={view === "events" && !busy} onDragStart={(event) => startDrag(event, item)} onDragEnd={endDrag} data-dragging={dragged?.id === item.id || undefined} {...(item.kind === "folder" ? folderDropProps(item) : {})}>
-          <td><div className="library-name" style={{ "--folder-depth": depth } as CSSProperties}>
-            {view === "events" && <span className="library-grip" title="Drag into a folder"><LibraryIcon name="grip" /></span>}
-            {item.kind === "folder" ? <button className="library-folder-toggle" aria-expanded={isExpanded(item)} onClick={() => toggleFolder(item)}>
-              <LibraryIcon name="chevron" /><LibraryIcon name="folder" />{item.name}
-            </button> : <><LibraryIcon name="event" />{item.trashedAt || item.archivedAt ? <span>{item.name}</span> : <a draggable={false} href={"/studio?activity=" + item.id + "&present=1"}>{item.name}</a>}</>}
+      <section aria-labelledby="library-title">
+        <div className="spread library-title">
+          <h2 id="library-title">Library</h2>
+          {view === "events" && <button className="button subtle" onClick={() => open("folder")}><FolderPlus />New folder</button>}
+        </div>
+        <div className="spread library-tools">
+          <div className="tabs" role="group" aria-label="Library view">
+            <button aria-pressed={view === "events"} onClick={() => switchView("events")} {...folderDropProps(null)}>Activities</button>
+            <button aria-pressed={view === "archive"} onClick={() => switchView("archive")}>Archive</button>
+            <button aria-pressed={view === "bin"} onClick={() => switchView("bin")}>Bin{binned > 0 && <span>{binned}</span>}</button>
           </div>
-            {info === item.id && <dl className="item-metadata"><div><dt>Created</dt><dd>{date(item.createdAt)}</dd></div><div><dt>Modified</dt><dd>{date(item.updatedAt)}</dd></div>{item.trashedAt && <><div><dt>Discarded</dt><dd>{date(item.trashedAt)}</dd></div><div><dt>Expires</dt><dd>{date(item.expiresAt!)}</dd></div></>}{item.archivedAt && <div><dt>Archived</dt><dd>{date(item.archivedAt)}</dd></div>}<div><dt>ID</dt><dd>{item.id}</dd></div></dl>}
-          </td>
-          <td className="library-detail">{item.kind === "folder" ? childCount(item) : <>{item.type === "mcq" ? "Multiple choice" : "Brainstorm"}<small>{item.responseCount} {item.responseCount === 1 ? "answer" : "answers"}{item.state === "open" ? " · Open" : ""}</small></>}</td>
-          <td className="library-date">{date(view === "bin" ? item.expiresAt! : item.updatedAt)}</td>
-          <td><div className="library-row-actions">
-            {view !== "bin" && item.kind === "event" && !item.archivedAt && <><a draggable={false} title="Configure event" aria-label={"Configure " + item.name} href={"/studio?activity=" + item.id + "&panel=style"}><LibraryIcon name="edit" /></a><a draggable={false} className="edit-event" href={"/studio?activity=" + item.id + "&panel=edit"}>Edit</a></>}
-            {view !== "bin" && item.kind === "event" && <button disabled={busy} title={item.archivedAt ? "Unarchive event" : "Archive event"} aria-label={(item.archivedAt ? "Unarchive " : "Archive ") + item.name} onClick={() => void change(item, item.archivedAt ? "unarchive" : "archive")}><LibraryIcon name="archive" />{item.archivedAt && <span>Unarchive</span>}</button>}
-            {view !== "bin" && <button disabled={busy} title="Move to bin" aria-label={"Move " + item.name + " to bin"} onClick={() => void change(item, "trash")}><LibraryIcon name="bin" /></button>}
-            {view === "bin" && item.trashRoot === item.id && <button disabled={busy} onClick={() => void change(item, "restore")}><LibraryIcon name="restore" /><span>Restore</span></button>}
-            <details className="library-more"><summary aria-label={"More actions for " + item.name}>•••</summary><div><button onClick={() => setInfo(info === item.id ? null : item.id)}>Metadata</button>{view !== "bin" && <><button onClick={() => setDialog({ kind: "rename", item })}>Rename</button><button onClick={() => setDialog({ kind: "move", item })}>Move to folder…</button></>}{view === "events" && item.kind === "folder" && <>
-              <button onClick={() => { setError(""); setDialog({ kind: "folder", item }); }}>Create subfolder</button>
-              <a href={"/studio?new=1&folder=" + item.id} draggable={false}>Create event here</a>
-            </>}</div></details>
-          </div></td>
-        </tr>)}
-      </tbody></table>
-      {!rows.length && <div className="library-empty"><LibraryIcon name={view === "bin" ? "bin" : "folder"} /><h2>{loading ? "Loading your events…" : query ? "No matching items" : view === "bin" ? "The bin is empty" : view === "archive" ? "No archived events" : "Your next event starts here"}</h2><p>{view === "events" && !query && !loading ? "Create an event or folder to get started." : ""}</p></div>}
-      </div>
-      <footer className="library-status">{rows.length} {rows.length === 1 ? "item" : "items"}<span>Saved on this Mac</span></footer>
-    </section>
-    {dialog && <dialog ref={(element) => { if (element && !element.open) element.showModal(); }} onCancel={(event) => { if (busy) event.preventDefault(); else setDialog(null); }} aria-labelledby="library-dialog-title" className="library-dialog"><form onSubmit={saveDialog}><h2 id="library-dialog-title">{dialog.kind === "folder" ? "Create folder" : dialog.kind === "rename" ? "Rename " + dialog.item?.name : "Move " + dialog.item?.name}</h2>
-      {dialog.kind === "move" ? <label>Destination<select autoFocus name="parentId" defaultValue={dialog.item?.parentId ?? ""}><option value="">All events</option>{destinationFolders.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label> : <label>Name<input autoFocus name="name" required maxLength={120} defaultValue={dialog.item?.name ?? ""} /></label>}
-      {error && <p role="alert">{error}</p>}
-      <div><button type="button" className="button" disabled={busy} onClick={() => setDialog(null)}>Cancel</button><button className="button button-primary" disabled={busy}>{busy ? "Saving…" : dialog.kind === "folder" ? "Create folder" : "Save"}</button></div>
-    </form></dialog>}
-  </main>;
+          <div className="library-controls">
+            <div className="search"><Search />
+              <input aria-label="Search library" type="search" placeholder="Search library" value={query} onChange={e => setQuery(e.target.value)} />
+            </div>
+            <div className="sort"><ArrowUpDown />
+              <select aria-label="Sort by" value={sort} onChange={e => setSort(e.target.value)}>
+                <option value="updated">Last edited</option><option value="name">Name</option>
+                <option value="created">Date created</option><option value="type">Activity type</option>
+                {view === "bin" && <option value="expires">Expiry date</option>}
+              </select>
+            </div>
+          </div>
+        </div>
+        {view === "bin" && <p className="library-note">Items are deleted permanently after one month. Restore a folder to recover its contents.</p>}
+        {view === "archive" && <p className="library-note">Archived activities keep their answers. Unarchive an activity to use it again.</p>}
+        {error && !dialog && <ErrorBox retry={load}>{error}</ErrorBox>}
+        <ul className="library-list">
+          {rows.map(({ item, depth }) => {
+            const folder = item.kind === "folder";
+            const editable = view === "events" && !folder;
+            const Icon = folder ? Folder : item.type === "mcq" ? ListChecks : Lightbulb;
+            const sub = folder ? childCount(item) : activityType(item.type);
+            const count = item.responseCount + (item.responseCount === 1 ? " answer" : " answers");
+            return <li key={item.id} draggable={view === "events" && !busy} onDragStart={event => startDrag(event, item)} onDragEnd={endDrag}
+              data-dragging={dragged?.id === item.id || undefined} {...(folder ? folderDropProps(item) : {})}
+              style={{ "--depth": Math.min(depth, 5) } as CSSProperties}>
+              <div className={"type-icon " + (item.type ?? "folder")}><Icon /></div>
+              <div className="row-name">
+                {folder ? <button aria-expanded={isExpanded(item)} onClick={() => toggleFolder(item)}>{item.name}<ChevronRight /></button> :
+                  editable ? <a draggable={false} href={studioPath(item.id)}>{item.name}</a> : <strong>{item.name}</strong>}
+                <small>{sub}{!folder && <span> · {count}</span>}{view === "bin" && " · Expires " + date(item.expiresAt!)}</small>
+              </div>
+              {activeId === item.id ? <span className="status live">Live</span> : <span className="row-count">{!folder && count}</span>}
+              <span className="row-date">{view === "bin" ? "Expires " + date(item.expiresAt!) : date(item.updatedAt)}</span>
+              <div className="row-actions">
+                {editable && <a className="icon-button" draggable={false} title="Present" aria-label={"Present " + item.name} href={studioPath(item.id) + "&present=1"}><MonitorPlay /></a>}
+                {view === "archive" && <button className="button subtle" disabled={busy} onClick={() => void change(item, "unarchive")}><ArchiveRestore />Unarchive</button>}
+                {view === "bin" && item.trashRoot === item.id && <button className="button subtle" disabled={busy} onClick={() => void change(item, "restore")}><RotateCcw />Restore</button>}
+                <button className="icon-button" aria-label={"More actions for " + item.name} onClick={() => open("menu", item)}><Ellipsis /></button>
+              </div>
+            </li>;
+          })}
+        </ul>
+        {!rows.length && !error && <div className="empty">
+          <p role="status">{loading ? "Loading activities…" : search ? "No matching activities or folders" : empty}</p>
+          {search && <button className="text-button" onClick={() => setQuery("")}>Clear search</button>}
+        </div>}
+      </section>
+    </main>
+    {dialog && <Dialog key={dialog.kind} title={dialogTitle!} close={() => setDialog(null)} busy={busy}>
+      {dialog.kind === "menu" && selected ? <div className="actions">
+        {view === "events" && (isEvent ? <>
+          <a href={studioPath(selected.id) + "&panel=edit"}><Pencil />Edit question</a>
+          <a href={studioPath(selected.id) + "&panel=style"}><Palette />Board style</a>
+          <button disabled={busy} onClick={() => void duplicate(selected)}><Copy />Duplicate</button>
+        </> : <>
+          <a href={"/studio?new=1&folder=" + selected.id}><CirclePlus />New activity here</a>
+          <button onClick={() => open("folder", selected)}><FolderPlus />New subfolder</button>
+        </>)}
+        {view !== "bin" && <>
+          <button onClick={() => open("rename", selected)}><Pencil />Rename</button>
+          <button onClick={() => open("move", selected)}><FolderInput />Move to folder</button>
+        </>}
+        <button onClick={() => open("info", selected)}><Info />Details</button>
+        {isEvent && view === "events" && <button onClick={() => affected ? open("archive", selected) : void change(selected, "archive")}><Archive />Archive</button>}
+        {view !== "bin" && <button className="danger-text" onClick={() => open("trash", selected)}><Trash2 />Move to bin</button>}
+      </div> : dialog.kind === "info" && selected ? <dl className="meta">
+        <dt>Name</dt><dd>{folderName(selected)}</dd>
+        <dt>Created</dt><dd>{date(selected.createdAt)}</dd><dt>Last edited</dt><dd>{date(selected.updatedAt)}</dd>
+        {selected.trashedAt && <><dt>Discarded</dt><dd>{date(selected.trashedAt)}</dd><dt>Expires</dt><dd>{date(selected.expiresAt!)}</dd></>}
+        {selected.archivedAt && <><dt>Archived</dt><dd>{date(selected.archivedAt)}</dd></>}
+        <dt>ID</dt><dd>{selected.id}</dd>
+      </dl> : <form className="stack" onSubmit={saveDialog}>
+        {dialog.kind === "trash" || dialog.kind === "archive" ? <p>
+          {affected && "This ends the live session. "}
+          {dialog.kind === "archive" ? "You can unarchive this activity anytime." :
+            "You can restore “" + selected?.name + "” and its contents for one month."}
+        </p> : dialog.kind === "move" ? <label>Destination
+          <select data-focus name="parentId" defaultValue={selected?.parentId ?? ""}>
+            <option value="">Library</option>
+            {destinationFolders.map(item => <option key={item.id} value={item.id}>{folderName(item)}</option>)}
+          </select>
+        </label> : <label>Name<input data-focus name="name" required maxLength={120} defaultValue={dialog.kind === "rename" ? selected?.name : ""} /></label>}
+        <div className="form-buttons">
+          <button type="button" className="button subtle" disabled={busy} onClick={() => setDialog(null)}>Cancel</button>
+          <button className={"button " + (dialog.kind === "trash" ? "danger" : "primary")} disabled={busy}>
+            {busy ? "Saving…" : dialog.kind === "trash" ? "Move to bin" : dialog.kind === "archive" ? "Archive" : dialog.kind === "folder" ? "Create folder" : "Save"}
+          </button>
+        </div>
+      </form>}
+      {error && <ErrorBox>{error}</ErrorBox>}
+    </Dialog>}
+  </>;
 }

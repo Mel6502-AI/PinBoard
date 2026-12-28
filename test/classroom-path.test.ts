@@ -203,6 +203,41 @@ describe("Multiple Choice classroom path", () => {
       expect.objectContaining({ id: optionIds.Wind, count: 1 }),
     ]);
 
+    const boardPath = teacherUrl + "/api/activities/" + activity.id;
+    const board = () => fetch(boardPath + "/results?board=1").then(response => response.json());
+    const hidden = await board();
+    expect(hidden.activity.options[0]).not.toHaveProperty("correct");
+    expect(hidden.results).not.toHaveProperty("options");
+    expect(hidden.results).not.toHaveProperty("correctCount");
+    await fetch(boardPath + "/board", {
+      method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ visibility: "revealed" }),
+    });
+    const shown = await board();
+    expect(shown.results.options[0]).toMatchObject({ text: "Solar", count: 1 });
+    expect(shown.results.options[0]).not.toHaveProperty("correct");
+
+    // A title-only edit used to recreate every option, disconnecting saved votes.
+    const edit = (body: object) => fetch(`${teacherUrl}/api/activities/${activity.id}`, {
+      method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    const renamed = await edit({ title: "Energy sources", options: activity.options });
+    expect(renamed.status).toBe(200);
+    expect(await renamed.json()).toMatchObject({ options: activity.options, hasVotes: true });
+    expect((await edit({ selectionMode: "single" })).status).toBe(409);
+    expect((await edit({ options: activity.options.slice(0, 2) })).status).toBe(409);
+    const savedResults = await fetch(`${teacherUrl}/api/activities/${activity.id}/results`).then(r => r.json());
+    expect(savedResults).toEqual(results);
+
+    const copy = await fetch(`${teacherUrl}/api/activities/${activity.id}/duplicate`, { method: "POST" }).then(r => r.json());
+    expect(copy.options.map((option: {text: string}) => option.text)).toEqual(["Solar", "Coal", "Wind"]);
+    expect(copy.options[0].id).not.toEqual(optionIds.Solar);
+    expect(copy.hasVotes).toBe(false);
+    const updateCopy = (body: object) => fetch(`${teacherUrl}/api/activities/${copy.id}`, {
+      method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    expect((await updateCopy({ selectionMode: "single" })).status).toBe(400);
+    expect((await updateCopy({ selectionMode: "single", options: copy.options.slice(0, 2) })).status).toBe(200);
+
     await fetch(`${teacherUrl}/api/activities/${activity.id}/state`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
