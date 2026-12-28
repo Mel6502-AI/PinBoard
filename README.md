@@ -4,7 +4,7 @@ Run a classroom brainstorm, quick poll or scored question. Students scan a QR co
 
 I first made PinBoard, then called SharedBoard, for my IELTS Listening students.
 
-**[Quick start](#quick-start)** · **[Run a class](#run-a-class)** · **[Development and tests](docs/development.md)**
+**[Try the live demo](https://melvynkui.com/pinboard)** · **[Quick start](#quick-start)** · **[Run a class](#run-a-class)** · **[Development and tests](docs/development.md)**
 
 ![PinBoard's interactive sample with a travel question and illustrated answer cards](docs/images/demo.png)
 
