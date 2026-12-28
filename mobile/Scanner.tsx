@@ -44,10 +44,18 @@ export function Scanner({ close }: { close: () => void }) {
     }
     async function begin() {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } }, audio: false,
-        });
+        const rear = { facingMode: { exact: "environment" }, width: { ideal: 1280 } };
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: rear, audio: false });
+        } catch (error) {
+          // A laptop or a single-camera phone might have only a front camera.
+          // Never repeat a denied permission request.
+          if (done || !(error instanceof DOMException) ||
+              !["OverconstrainedError", "NotFoundError"].includes(error.name)) throw error;
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        }
         if (done) return stop();
+        if (document.hidden) { stop(); close(); return; }
         element.srcObject = stream;
         await element.play();
         read();
@@ -57,7 +65,8 @@ export function Scanner({ close }: { close: () => void }) {
       }
     }
     function hide() {
-      if (document.hidden) { stop(); close(); }
+      // Some browsers hide the page briefly for a permission prompt.
+      if (document.hidden && stream) { stop(); close(); }
     }
     document.addEventListener("visibilitychange", hide);
     void begin();

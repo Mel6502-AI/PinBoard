@@ -10,13 +10,13 @@ Run a classroom brainstorm, quick poll or scored question. Students scan a QR co
 
 | Device | Get the app | First step |
 | --- | --- | --- |
-| Mac with Apple silicon | [Download DMG](https://github.com/Mel6502-AI/PinBoard/releases/download/v0.2.0/PinBoard-mac-arm64.dmg) | Drag PinBoard into Applications. |
-| Intel Mac | [Download DMG](https://github.com/Mel6502-AI/PinBoard/releases/download/v0.2.0/PinBoard-mac-x64.dmg) | Drag PinBoard into Applications. |
-| Windows x64 | [Download installer](https://github.com/Mel6502-AI/PinBoard/releases/download/v0.2.0/PinBoard-Windows-x64.exe) | Run the installer, then open PinBoard from Start. |
-| Android | [Download APK](https://github.com/Mel6502-AI/PinBoard/releases/download/v0.2.0/PinBoard-Android.apk) | Install on Android 8 or later, or use the [web app](https://melvynkui.com/pinboard-mobile/). |
+| Mac with Apple silicon | [Download DMG](https://github.com/Mel6502-AI/PinBoard/releases/download/v0.2.1/PinBoard-mac-arm64.dmg) | Drag PinBoard into Applications. |
+| Intel Mac | [Download DMG](https://github.com/Mel6502-AI/PinBoard/releases/download/v0.2.1/PinBoard-mac-x64.dmg) | Drag PinBoard into Applications. |
+| Windows x64 | [Download installer](https://github.com/Mel6502-AI/PinBoard/releases/download/v0.2.1/PinBoard-Windows-x64.exe) | Run the installer, then open PinBoard from Start. |
+| Android | [Download APK](https://github.com/Mel6502-AI/PinBoard/releases/download/v0.2.1/PinBoard-Android.apk) | Install on Android 8 or later, or use the [web app](https://melvynkui.com/pinboard-mobile/). |
 | iPhone and iPad | [Open the web app](https://melvynkui.com/pinboard-mobile/) | In Safari, tap **Share → Add to Home Screen**. Turn on **Open as Web App** if offered, then tap **Add**. |
 
-The Mac builds require macOS 13 or later. They have local signatures and are not Apple-notarized. Windows has no publisher signature. Your system may warn or block installation. Check the [release details and SHA-256 checksums](https://github.com/Mel6502-AI/PinBoard/releases/tag/v0.2.0). If your device blocks the app, keep its protections enabled and use the browser demo or source setup below.
+The Mac builds require macOS 13 or later. They have local signatures and are not Apple-notarized. Windows has no publisher signature. Your system may warn or block installation. Check the [release details and SHA-256 checksums](https://github.com/Mel6502-AI/PinBoard/releases/tag/v0.2.1). If your device blocks the app, keep its protections enabled and use the browser demo or source setup below.
 
 **On a computer**, open **Practice** to try Teacher Studio without a class. Create a question, select **Start practice**, then **Open student view**. Send an answer. Use **Open board** and **Reveal answers** to check what students will see. Your practice library is separate from your live classes.
 

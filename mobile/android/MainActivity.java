@@ -153,8 +153,10 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() { back(); }
-    @Override protected void onPause() { view.onPause(); super.onPause(); }
-    @Override protected void onResume() { super.onResume(); if (view != null) view.onResume(); }
+    // A permission sheet pauses the activity while the scanner is still
+    // visible. Suspend the WebView only when the activity leaves the screen.
+    @Override protected void onStop() { view.onPause(); super.onStop(); }
+    @Override protected void onStart() { super.onStart(); view.onResume(); }
     @Override protected void onDestroy() {
         if (pending != null) pending.deny();
         pending = null;

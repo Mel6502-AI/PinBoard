@@ -125,3 +125,53 @@ test("the phone scanner reads a QR locally, waits for confirmation and releases 
   assert.equal(await page.evaluate(() => window.testStream.active), false);
   assert.equal(await page.evaluate(() => localStorage.length), 0);
 });
+
+test("a permission sheet keeps the scanner open, leaving the app releases its camera", async t => {
+  const { page } = await setup(t, chromium);
+  await page.evaluate(() => {
+    let invisible = false;
+    Object.defineProperty(document, "hidden", { get: () => invisible, configurable: true });
+    window.hidePage = hidden => {
+      invisible = hidden;
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    navigator.mediaDevices.getUserMedia = async options => {
+      window.cameraRequest = options;
+      window.hidePage(true);
+      await new Promise(resolve => { window.acceptCamera = resolve; });
+      window.hidePage(false);
+      const canvas = document.createElement("canvas");
+      const track = canvas.captureStream(12);
+      window.testStream = track;
+      canvas.getContext("2d").fillRect(0, 0, 40, 40);
+      return track;
+    };
+  });
+  await button(page, "Scan QR code").click();
+  await page.waitForFunction(() => typeof window.acceptCamera === "function");
+  assert.equal(await page.evaluate(() => window.cameraRequest.video.facingMode.exact), "environment");
+  assert.equal(await page.evaluate(() => window.cameraRequest.audio), false);
+  await page.evaluate(() => window.acceptCamera());
+  await page.waitForFunction(() => document.querySelector("video")?.srcObject?.active);
+  await page.evaluate(() => window.hidePage(true));
+  await button(page, "Scan QR code").waitFor();
+  assert.equal(await page.evaluate(() => window.testStream.active), false);
+});
+
+test("camera refusal offers a link without asking again", async t => {
+  const { page } = await setup(t, webkit);
+  await page.evaluate(() => {
+    window.asked = 0;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { async getUserMedia() {
+        window.asked++;
+        throw new DOMException("Denied", "NotAllowedError");
+      } },
+    });
+  });
+  await button(page, "Scan QR code").click();
+  await button(page, "Use a link").click();
+  await page.getByLabel("Student link").waitFor();
+  assert.equal(await page.evaluate(() => window.asked), 1);
+});
