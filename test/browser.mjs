@@ -14,7 +14,7 @@ const engine = process.env.PINBOARD_BROWSER === "webkit" ? webkit : chromium;
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const link = (page, name) => page.getByRole("link", { name, exact: true });
 
-async function classroom(context, wifi = false) {
+async function classroom(context, wifi = false, internet) {
   const dir = await mkdtemp(join(tmpdir(), "pinboard-browser-"));
   const databasePath = join(dir, "practice.sqlite");
   const servers = [];
@@ -43,7 +43,7 @@ async function classroom(context, wifi = false) {
   const participants = createParticipantApp({ databasePath });
   const student = await listen(participants);
   const relay = wifi
-    ? new DesktopRelay(participants, {
+    ? new DesktopRelay(participants, internet ?? {
       start: async () => { throw new Error("The Wi-Fi path must not open a tunnel"); },
       stop: async () => {},
     }, () => ["127.0.0.1"])
@@ -62,7 +62,7 @@ async function classroom(context, wifi = false) {
   const phone = await page(320, 740);
   const board = await page(1280, 800);
   await teacher.goto(home);
-  return { teacher, phone, board, home };
+  return { teacher, phone, board, home, student };
 }
 
 async function fits(page) {
@@ -140,6 +140,68 @@ test("a revised vote survives a reload and a teacher edit", async context => {
   await fits(teacher);
 });
 
+test("Studio switches activities without a second Internet setup and closes on End session", async context => {
+  let starts = 0, open = false;
+  const { teacher, phone, home, student } = await classroom(context, true, {
+    async start() { starts++; open = true; return "https://lesson.example.invalid"; },
+    bindSession: () => open,
+    async stop() { open = false; },
+  });
+  const session = async () => (await teacher.request.get(home + "/api/relay/session")).json();
+  const dialog = teacher.getByRole("dialog");
+  const second = await (await teacher.request.post(home + "/api/activities", { data: {
+    title: "Second question", prompt: "What next?", type: "brainstorm",
+    identityMode: "anonymous", entryLimit: 2, maxEntryLength: 30,
+  } })).json();
+  await teacher.locator(".starter.brainstorm").click();
+  await teacher.locator("textarea").fill("Which word?");
+  await button(teacher, "Create activity").click();
+  await button(teacher, "Start live session").click();
+  await button(dialog, "Start live session").click();
+  await button(teacher, "End session").waitFor();
+  const first = await session();
+  await phone.goto(student + new URL(first.joinUrl).pathname);
+  await button(phone, "Join activity").click();
+  await phone.locator("textarea").fill("Apple");
+  await button(phone, "Send answer").click();
+  await teacher.getByText("Apple", { exact: true }).waitFor();
+  await button(teacher, "Switch activity").click();
+  await link(dialog, second.title).click();
+  await button(teacher, "Start live session").click();
+  await button(dialog, "Start live session").click();
+  await button(teacher, "End session").waitFor();
+  assert.equal(starts, 1);
+  const next = await session();
+  assert.equal(next.activityId, second.id);
+  assert.notEqual(first.joinToken, next.joinToken);
+  await phone.getByText("This link has ended.").waitFor();
+  await phone.goto(student + new URL(next.joinUrl).pathname);
+  await button(phone, "Join activity").click();
+  await phone.locator("textarea").fill("Pear");
+  await button(phone, "Send answer").click();
+  await teacher.getByText("Pear", { exact: true }).waitFor();
+  await button(teacher, "Activity options").click();
+  await button(dialog, "Switch session").click();
+  await button(dialog, "Start new session").click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.notEqual((await session()).joinToken, next.joinToken);
+  assert.equal(starts, 1);
+  assert.equal(open, true);
+  // Only losing the underlying process should require a replacement tunnel.
+  open = false;
+  await button(teacher, "Activity options").click();
+  await button(dialog, "Switch session").click();
+  await button(dialog, "Start new session").click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(starts, 2);
+  assert.equal(open, true);
+  await button(teacher, "End session").click();
+  await button(dialog, "End session").click();
+  await button(teacher, "Start live session").waitFor();
+  assert.equal(open, false);
+  assert.equal((await teacher.request.get(home + "/api/relay/session")).status(), 204);
+});
+
 test("Internet startup shows automatic retry status and never offers an unverified QR", async context => {
   const { teacher } = await classroom(context, true);
   await teacher.locator(".starter.brainstorm").click();
@@ -160,6 +222,31 @@ test("Internet startup shows automatic retry status and never offers an unverifi
   await dialog.getByRole("alert").waitFor();
   assert.equal(await dialog.getByText(/retry automatically/).count(), 0);
   assert.equal(await button(dialog, "Start live session").isEnabled(), true);
+  assert.equal(await teacher.locator('img[alt="Scan to join"]').count(), 0);
+});
+
+test("a limited Internet start shows a local wait, keeps Wi-Fi available and never retries by itself", async context => {
+  const { teacher } = await classroom(context, true);
+  let requests = 0;
+  await teacher.route("**/api/relay/start", async route => {
+    requests++;
+    await route.fulfill({ status: 429, headers: { "Retry-After": "2" }, json: { error: "relay_rate_limited" } });
+  });
+  await teacher.locator(".starter.brainstorm").click();
+  await teacher.locator("textarea").fill("How do we travel?");
+  await button(teacher, "Create activity").click();
+  await button(teacher, "Start live session").click();
+  const dialog = teacher.getByRole("dialog");
+  const connection = dialog.getByRole("combobox", { name: "Student connection" });
+  await button(dialog, "Start live session").click();
+  await dialog.getByText(/Cloudflare is limiting/).waitFor();
+  assert.equal(await dialog.getByRole("button", { name: /Try again in/ }).isDisabled(), true);
+  await connection.selectOption("127.0.0.1");
+  assert.equal(await button(dialog, "Start live session").isEnabled(), true);
+  await connection.selectOption("");
+  await button(dialog, "Start live session").waitFor();
+  assert.equal(await button(dialog, "Start live session").isEnabled(), true);
+  assert.equal(requests, 1);
   assert.equal(await teacher.locator('img[alt="Scan to join"]').count(), 0);
 });
 

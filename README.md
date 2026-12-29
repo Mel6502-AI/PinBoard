@@ -55,6 +55,10 @@ Open Teacher Studio in the desktop app. Your computer hosts the session and stor
 
 In Internet mode, PinBoard checks that the student link reaches your computer before showing the QR code. If the address is slow to appear, the app retries automatically for up to two minutes. Leave Teacher Studio open while it checks.
 
+**Teaching several activities in one lesson?** Choose **Switch activity**, pick the next question and start it with **Internet** selected. PinBoard keeps the connection and gives the next activity a fresh QR code. Share that code with the class. The previous link stops accepting answers and its results stay in your library. Use **Activity options → Switch session** to start another round of the same question.
+
+**End session** closes the connection. Starting again afterwards requires a new temporary address. If Cloudflare limits new addresses, PinBoard pauses new Internet requests for one minute and shows when you can try again. Cloudflare decides when the restriction lifts. **Same Wi-Fi** remains available on a trusted private network.
+
 The old SharedBoard test page and website relay have been retired. If you have an old QR code, start a session in Teacher Studio and share the new code.
 
 1. **Prepare a question.** Use Brainstorm for short answers. With Multiple choice, leave every answer unticked to run a poll or tick the correct answer to score it. Enable multiple selections when appropriate.

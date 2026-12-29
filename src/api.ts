@@ -39,10 +39,19 @@ export function resultsPath(activityId: string, roundId = "") {
   return `/api/activities/${activityId}/results` + (roundId ? "?round=" + encodeURIComponent(roundId) : "");
 }
 
+export class InternetLinkLimit extends Error {
+  constructor(readonly seconds: number) {
+    super("relay_rate_limited");
+  }
+}
+
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options);
   if (!response.ok) {
     const message = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
+    if (response.status === 429 && message.error === "relay_rate_limited") {
+      throw new InternetLinkLimit(Number(response.headers.get("Retry-After")) || 60);
+    }
     throw new Error(message.error ?? `HTTP ${response.status}`);
   }
   if (response.status === 204) return undefined as T;

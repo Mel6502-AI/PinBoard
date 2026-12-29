@@ -3,7 +3,7 @@ import express from "express";
 import QRCode from "qrcode";
 import { z } from "zod";
 import { openDatabase, transact } from "./database.js";
-import type { Relay } from "./relay.js";
+import { TunnelRateLimit, type Relay } from "./relay.js";
 import { createSecret, hashSecret } from "./security.js";
 import { mountLibrary } from "./library.js";
 
@@ -203,14 +203,22 @@ export function createTeacherApp({
     try {
       const publicBaseUrl = await relay.start(participantOrigin, network);
       response.json({ publicBaseUrl });
-    } catch {
+    } catch (error) {
+      if (error instanceof TunnelRateLimit) {
+        response.set("Retry-After", String(error.retryAfter)).status(429).json({ error: "relay_rate_limited" });
+        return;
+      }
       response.status(503).json({ error: "relay_unavailable" });
     } finally {
       startingRelay = false;
     }
   });
 
-  app.post("/api/relay/stop", async (_request, response) => {
+  app.post("/api/relay/stop", async (request, response) => {
+    if (request.body?.joinToken !== undefined && request.body.joinToken !== liveSession?.joinToken) {
+      response.status(409).json({ error: "live_session_already_open" });
+      return;
+    }
     if (liveSession) {
       database.prepare("UPDATE live_sessions SET stopped_at = ? WHERE join_token_hash = ? AND stopped_at IS NULL")
         .run(new Date().toISOString(), hashSecret(liveSession.joinToken));
@@ -476,6 +484,7 @@ export function createTeacherApp({
   app.post("/api/activities/:activityId/sessions", async (request, response) => {
     const parsed = z.object({
       publicBaseUrl: z.string().url(),
+      replaceJoinToken: z.string().min(1).optional(),
       roundId: z.union([z.literal("original"), z.string().uuid()]).optional(),
       newRound: z.literal(true).optional(),
     }).refine((body) => !(body.roundId && body.newRound)).safeParse(request.body);
@@ -490,7 +499,18 @@ export function createTeacherApp({
       response.status(404).json({ error: "activity_not_found" });
       return;
     }
-    if (activity.state !== "open") {
+    const { publicBaseUrl, replaceJoinToken, newRound } = parsed.data;
+    const previous = liveSession;
+    const switching = replaceJoinToken !== undefined;
+    // Only a teacher who still has the current invitation can switch in place.
+    // Practice and Wi-Fi use separate listeners and always start normally.
+    if (switching && (!relay?.bindSession || practice || !previous || previous.joinToken !== replaceJoinToken ||
+        previous.expiresAt <= new Date().toISOString() || !previous.joinUrl.startsWith("https://") ||
+        new URL(previous.joinUrl).origin !== publicBaseUrl)) {
+      response.status(409).json({ error: "live_session_already_open" });
+      return;
+    }
+    if (!switching && activity.state !== "open") {
       response.status(409).json({ error: "activity_not_open" });
       return;
     }
@@ -498,51 +518,57 @@ export function createTeacherApp({
       response.status(404).json({ error: "session_record_not_found" });
       return;
     }
-    if (relay && (creatingSession || (liveSession && liveSession.expiresAt > new Date().toISOString()))) {
+    if (relay && (creatingSession || startingRelay || (!switching && previous && previous.expiresAt > new Date().toISOString()))) {
       response.status(409).json({ error: "live_session_already_open" });
       return;
     }
 
     const joinToken = createSecret();
-    if (relay?.bindSession && !relay.bindSession(parsed.data.publicBaseUrl, joinToken)) {
-      response.status(409).json({ error: "relay_not_ready" });
-      return;
-    }
-    database
-      .prepare("UPDATE live_sessions SET stopped_at = ? WHERE activity_id = ? AND stopped_at IS NULL")
-      .run(new Date().toISOString(), activity.id);
-    const createdAt = new Date();
-    const expiresAt = new Date(createdAt.getTime() + 8 * 60 * 60 * 1000);
     const lastRound = latestRound.get(activity.id) as { id: string } | undefined;
-    const roundId = parsed.data.newRound ? randomUUID() : parsed.data.roundId ?? lastRound?.id ?? "original";
-    database
-      .prepare(`
-        INSERT INTO live_sessions (
-          id, activity_id, join_token_hash, public_base_url, created_at, expires_at, round_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
-      `)
-      .run(
-        randomUUID(),
-        activity.id,
-        hashSecret(joinToken),
-        parsed.data.publicBaseUrl,
-        createdAt.toISOString(),
-        expiresAt.toISOString(),
-        roundId,
-      );
-    if (parsed.data.newRound) {
-      database.prepare("UPDATE activities SET board_visibility = 'hidden' WHERE id = ?").run(activity.id);
-    }
-    const joinUrl = `${parsed.data.publicBaseUrl.replace(/\/$/, "")}/join/${joinToken}`;
+    const roundId = newRound ? randomUUID() : parsed.data.roundId ?? lastRound?.id ?? "original";
+    const joinUrl = `${publicBaseUrl.replace(/\/$/, "")}/join/${joinToken}`;
     creatingSession = true;
     try {
+      if (switching && relay?.verifySwitch && !await relay.verifySwitch()) {
+        response.status(503).json({ error: "relay_check_failed" });
+        return;
+      }
       const qrDataUrl = await QRCode.toDataURL(joinUrl, {
         errorCorrectionLevel: "M",
         margin: 4,
         width: 640,
         color: { dark: "#171711", light: "#ffffff" },
       });
-      const result = { activityId: activity.id, roundId, joinToken, joinUrl, qrDataUrl, expiresAt: expiresAt.toISOString() };
+      // Keep the old invitation valid until the QR is ready. An End session or
+      // archive while rendering takes precedence over the pending switch.
+      const createdAt = new Date();
+      const now = createdAt.toISOString();
+      const item = library.get(activity.id);
+      if (liveSession !== previous || (switching && previous && previous.expiresAt <= now) ||
+          !item || item.trashed_at || item.archived_at) {
+        response.status(409).json({ error: "live_session_already_open" });
+        return;
+      }
+      if (relay?.bindSession && !relay.bindSession(publicBaseUrl, joinToken)) {
+        response.status(409).json({ error: "relay_not_ready" });
+        return;
+      }
+      const expiresAt = new Date(createdAt.getTime() + 8 * 60 * 60 * 1000).toISOString();
+      transact(database, () => {
+        if (replaceJoinToken) {
+          database.prepare("UPDATE live_sessions SET stopped_at = ? WHERE join_token_hash = ? AND stopped_at IS NULL")
+            .run(now, hashSecret(replaceJoinToken));
+          database.prepare("UPDATE activities SET state = 'open', updated_at = ? WHERE id = ?").run(now, activity.id);
+        }
+        database.prepare("UPDATE live_sessions SET stopped_at = ? WHERE activity_id = ? AND stopped_at IS NULL")
+          .run(now, activity.id);
+        database.prepare(`
+          INSERT INTO live_sessions (id, activity_id, join_token_hash, public_base_url, created_at, expires_at, round_id)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `).run(randomUUID(), activity.id, hashSecret(joinToken), publicBaseUrl, now, expiresAt, roundId);
+        if (newRound) database.prepare("UPDATE activities SET board_visibility = 'hidden' WHERE id = ?").run(activity.id);
+      });
+      const result = { activityId: activity.id, roundId, joinToken, joinUrl, qrDataUrl, expiresAt };
       if (relay) liveSession = result;
       response.status(201).json(result);
     } finally {

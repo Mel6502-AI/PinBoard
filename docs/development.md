@@ -30,7 +30,7 @@
 ## Reproduce a classroom session
 
 Run `pnpm exec playwright install chromium` once, then `pnpm test:browser`.
-The browser suite builds the client and runs four headless classroom scenarios.
+The browser suite builds the client and runs headless classroom scenarios.
 Each test uses a temporary database and random loopback ports. No live relay,
 student data or teacher configuration is required.
 
@@ -71,10 +71,18 @@ The fallback checks only `/api/ready` using the original TLS hostname. It
 requires the marker from this instance and rejects redirects. Local practice
 and Same Wi-Fi never use this lookup.
 
+Run `pnpm exec vitest run test/session-switch.test.ts test/quick-tunnel-limit.test.ts`
+to check invitation rotation, independent results and the one-minute local
+pause after an explicit provisioning HTTP 429. These tests use a simulated
+provider. Never trigger a real rate limit to test the message.
+
 For a live check, start a fresh packaged app with a disposable library and no
 DNS overrides. Choose **Start live session → Internet**. Scan the QR with
 a phone on a separate network, submit an anonymous answer and verify that it
-reaches Teacher Studio. End the session and confirm the old link has closed.
+reaches Teacher Studio. Switch to another activity with Internet selected.
+Confirm the hostname stays the same, the previous QR stops working, and an
+answer through the new QR reaches only the new activity. End the session
+and confirm that the connection closes.
 
 ## Phone app
 

@@ -4,7 +4,7 @@ import {
   Pause, Pencil, Play, Plus, QrCode, Radio, Square, Trash2,
 } from "lucide-react";
 import {
-  activityType, api, resultsPath, send, sessionDate, studioPath, useResource,
+  activityType, api, InternetLinkLimit, resultsPath, send, sessionDate, studioPath, useResource,
   type Activity, type LiveSession, type Results, type SessionRecord,
 } from "./api";
 import { Dialog, ErrorBox, Header, isPractice, JoinDialog, ShareLink, Waiting } from "./ui";
@@ -63,18 +63,33 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [checkingLink, setCheckingLink] = useState(false);
+  const [retryAt, setRetryAt] = useState(0);
+  const [secondsLeft, setSecondsLeft] = useState(0);
   const live = session.data;
   const here = live?.activityId === id ? live : undefined;
   const results = useResource<Results>(resultsPath(id, round), here && !round ? 1200 : 5000);
   const hidden = activity.boardVisibility === "hidden";
   const open = activity.state === "open";
   const practice = mode.data?.practice;
+  const keepConnection = !practice && !network && live?.joinUrl.startsWith("https://");
+  const waiting = secondsLeft > 0 && !network && !keepConnection;
+  const waitLabel = `Try again in ${secondsLeft}s`;
   const board = "/board/" + id;
   const ready = history.loaded && session.loaded && !!mode.data && !history.error && !session.error;
 
   useEffect(() => {
     if (present) window.history.replaceState(null, "", self);
   }, [present, self]);
+
+  useEffect(() => {
+    if (!retryAt) return;
+    const timer = window.setInterval(() => {
+      const left = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
+      setSecondsLeft(left);
+      if (!left) setRetryAt(0);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [retryAt]);
 
   function show(next: Overlay) {
     setOverlay(next);
@@ -98,8 +113,14 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
     setError("");
     try { await action(); close(); }
     catch (reason) {
+      if (reason instanceof InternetLinkLimit) {
+        setSecondsLeft(reason.seconds);
+        setRetryAt(Date.now() + reason.seconds * 1000);
+        return;
+      }
       const code = reason instanceof Error ? reason.message : "";
       setError(code === "network_unavailable" ? "This connection changed. Refresh PinBoard to check the available networks." :
+        code === "relay_check_failed" ? "Couldn’t verify the student link. The activity hasn’t changed. Check your connection and try switching again." :
         code === "relay_unavailable" ? (network ? "The local link couldn’t start. Check your Wi-Fi and try again." :
         "Couldn’t reach the student page. Check your internet connection" + (networks.length ? " or try Same Wi-Fi." : " and try again.")) :
         code === "live_session_already_open" ? "The live session changed in another window. Check the current activity and try again." : fallback);
@@ -107,8 +128,30 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
   }
 
   async function stop(target: LiveSession) {
-    await api("/api/sessions/" + target.joinToken + "/stop", { method: "POST" });
-    await api("/api/relay/stop", { method: "POST" });
+    await send("/api/relay/stop", { joinToken: target.joinToken });
+  }
+
+  async function startRound(active?: LiveSession, roundId?: string) {
+    const round = roundId ? { roundId } : { newRound: true };
+    if (active && keepConnection) {
+      setCheckingLink(true);
+      try {
+        await send(path + "/sessions", {
+          publicBaseUrl: new URL(active.joinUrl).origin, replaceJoinToken: active.joinToken, ...round,
+        });
+        return;
+      } catch (reason) {
+        // If the previous tunnel process exited, establish a new verified link.
+        // Other failures leave the original class alone.
+        if (!(reason instanceof Error) || reason.message !== "relay_not_ready") throw reason;
+      } finally { setCheckingLink(false); }
+    }
+    if (active) await stop(active);
+    setCheckingLink(!network && !practice);
+    const { publicBaseUrl } = await send<{ publicBaseUrl: string }>("/api/relay/start", network ? { network } : {})
+      .finally(() => setCheckingLink(false));
+    if (!open) await send(path + "/state", { state: "open" }, "PATCH");
+    await send(path + "/sessions", { publicBaseUrl, ...round });
   }
 
   function launch(roundId?: string) {
@@ -116,12 +159,7 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
     void run(async () => {
       const active = await api<LiveSession | undefined>("/api/relay/session");
       if (active?.joinToken !== live?.joinToken) throw new Error("live_session_already_open");
-      if (active) await stop(active);
-      setCheckingLink(!network && !practice);
-      const { publicBaseUrl } = await send<{ publicBaseUrl: string }>("/api/relay/start", network ? { network } : {})
-        .finally(() => setCheckingLink(false));
-      if (!open) await send(path + "/state", { state: "open" }, "PATCH");
-      await send<LiveSession>(path + "/sessions", { publicBaseUrl, ...(roundId ? { roundId } : { newRound: true }) });
+      await startRound(active, roundId);
       setRound("");
       if (present) window.location.assign(board);
     }, "Couldn’t start the session. Check that PinBoard is running and try again.");
@@ -137,7 +175,9 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
   }
 
   const errorBox = error && <ErrorBox>{error}</ErrorBox>;
-  const linkStatus = checkingLink && <p className="hint" role="status">Checking the student link. PinBoard will retry automatically for up to two minutes.</p>;
+  const linkStatus = waiting ? <p className="hint" role="status">Cloudflare is limiting new Internet links.{networks.length > 0 && " You can still use Same Wi-Fi."}</p>
+    : checkingLink && <p className="hint" role="status">{keepConnection ? "Checking the current connection…" :
+      "Checking the student link. PinBoard will retry automatically for up to two minutes."}</p>;
   const reveal = <button className="button secondary" disabled={busy}
     onClick={() => void run(() => send(path + "/board", { visibility: hidden ? "revealed" : "hidden" }, "PATCH"), "Couldn’t change board visibility.")}>
     {hidden ? <><Eye />Reveal answers</> : <><EyeOff />Hide answers</>}
@@ -184,8 +224,8 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
             <h2>{practice ? "Rehearse a lesson" : "Invite students"}</h2>
             {(!overlay && linkStatus) || <p className="hint">{practice ? "Try the student view on this computer. Practice uses a separate library." :
               "Start a session to get a student link and QR code. Answers stay hidden until you reveal them."}</p>}
-            <button className="button primary" disabled={busy || !ready} onClick={start}>
-              <Radio />{busy ? "Starting…" : practice ? "Start practice" : "Start live session"}
+            <button className="button primary" disabled={busy || !ready || (waiting && !networks.length)} onClick={start}>
+              <Radio />{busy ? "Starting…" : waiting && !networks.length ? waitLabel : practice ? "Start practice" : "Start live session"}
             </button>
           </>}
           <div className="panel-board">
@@ -222,7 +262,8 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
     {overlay === "launch" && <Dialog title={activity.title} close={close} busy={busy}>
       <div className="stack launch">
         {here && <a href={board} className="button primary"><MonitorPlay />Open live board</a>}
-        {live && <p>{here ? "Switching sessions ends the current student link." :
+        {live && <p>{keepConnection ? "PinBoard will keep the Internet connection. The old link will close and students can scan the new QR code." :
+          here ? "Switching sessions ends the current student link." :
           "Starting this activity will end the other live session. Its answers will be saved."}</p>}
         {history.error || session.error || mode.error ? <ErrorBox retry={refresh}>Couldn’t check your sessions.</ErrorBox> :
           !ready ? <p role="status">Checking sessions…</p> : <>
@@ -239,15 +280,15 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
                 : "Students can join from any network. Answers travel through a temporary Cloudflare link."}</p>}
             </div>}
             {linkStatus}
-            <button className={"button " + (here ? "secondary" : "primary")} disabled={busy} onClick={() => launch()}>
-              <Radio />{busy ? "Starting…" : records.length ? "Start new session" : practice ? "Start practice" : "Start live session"}
+            <button className={"button " + (here ? "secondary" : "primary")} disabled={busy || waiting} onClick={() => launch()}>
+              <Radio />{busy ? "Starting…" : waiting ? waitLabel : records.length ? "Start new session" : practice ? "Start practice" : "Start live session"}
             </button>
             {records.some(record => record.id !== here?.roundId) && <div className="resume">
               <label>Saved session<select value={resume} onChange={e => setResume(e.target.value)}>
                 <option value="">Choose a session</option>
                 {records.filter(record => record.id !== here?.roundId).map(record => <option key={record.id} value={record.id}>{sessionDate(record)}</option>)}
               </select></label>
-              <button className="button secondary" disabled={busy || !resume} onClick={() => launch(resume)}>Resume session</button>
+              <button className="button secondary" disabled={busy || waiting || !resume} onClick={() => launch(resume)}>Resume session</button>
             </div>}
           </>}
         {errorBox}

@@ -56,6 +56,10 @@ export class DesktopRelay implements Relay {
     this.expiry.unref();
   }
 
+  async verifySwitch() {
+    return !this.listener && (!this.tunnel.verifySwitch || this.tunnel.verifySwitch());
+  }
+
   bindSession(base: string, token: string) {
     if (this.base !== base) return false;
     if (!this.listener && this.tunnel.bindSession && !this.tunnel.bindSession(base, token)) return false;
