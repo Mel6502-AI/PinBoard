@@ -6,6 +6,7 @@ import { afterEach, expect, test } from "vitest";
 import type { Express } from "express";
 import { createParticipantApp } from "../server/participant-app.js";
 import { createTeacherApp } from "../server/teacher-app.js";
+import { Lesson } from "../server/lesson.js";
 
 const servers: Server[] = [];
 let tempDir = "";
@@ -38,8 +39,12 @@ async function start(app: Express) {
 test("fifty concurrent participants commit every response with sub-second local p95", async () => {
   tempDir = await mkdtemp(join(tmpdir(), "sharedboard-load-"));
   const databasePath = join(tempDir, "db.sqlite");
-  const teacherUrl = await start(createTeacherApp({ databasePath }));
-  const participantUrl = await start(createParticipantApp({ databasePath }));
+  const lesson = new Lesson();
+  const participantUrl = await start(createParticipantApp({ databasePath, lesson }));
+  const teacherUrl = await start(createTeacherApp({
+    databasePath, lesson, practice: true, participantOrigin: participantUrl,
+    relay: { start: async () => participantUrl, stop: async () => {} },
+  }));
   const activity = await fetch(`${teacherUrl}/api/activities`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -71,7 +76,7 @@ test("fifty concurrent participants commit every response with sub-second local 
         body: "{}",
       });
       expect(response.status).toBe(201);
-      return response.json() as Promise<{ capability: string }>;
+      return response.json() as Promise<{ capability: string; lessonPass: string }>;
     }),
   );
   const latencies = await Promise.all(
@@ -96,6 +101,29 @@ test("fifty concurrent participants commit every response with sub-second local 
   expect(results).toMatchObject({ joinedCount: 50, respondedCount: 50, rawResponseCount: 50 });
   const sorted = [...latencies].sort((left, right) => left - right);
   const p95 = sorted[Math.ceil(sorted.length * 0.95) - 1];
-  console.info(`SharedBoard local load: 50 participants, 0 lost, p95 ${p95.toFixed(1)} ms`);
+  console.info(`PinBoard local load: 50 participants, 0 lost, p95 ${p95.toFixed(1)} ms`);
   expect(p95).toBeLessThanOrEqual(1000);
+
+  const next = await fetch(`${teacherUrl}/api/activities/${activity.id}/sessions`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ publicBaseUrl: participantUrl, replaceJoinToken: live.joinToken, newRound: true }),
+  }).then(response => response.json());
+  const started = performance.now();
+  const followed = await Promise.all(participants.map(async ({ lessonPass }) => {
+    // A duplicated tab or a lost response must not add another student.
+    const [a, b] = await Promise.all([1, 2].map(async () => {
+      const result = await fetch(participantUrl + "/api/lesson", {
+        method: "POST", headers: { authorization: "Bearer " + lessonPass },
+      });
+      expect(result.status).toBe(200);
+      return result.json();
+    }));
+    expect(a.joinToken).toBe(next.joinToken);
+    expect(a.capability).toBe(b.capability);
+    return a.capability;
+  }));
+  expect(new Set(followed).size).toBe(50);
+  const after = await fetch(`${teacherUrl}/api/activities/${activity.id}/results`).then(response => response.json());
+  expect(after).toMatchObject({ joinedCount: 50, respondedCount: 0, rawResponseCount: 0 });
+  console.info(`50 students followed with 100 simultaneous checks in ${(performance.now() - started).toFixed(1)} ms`);
 });

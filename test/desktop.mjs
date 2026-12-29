@@ -57,6 +57,15 @@ test("packaged app keeps Studio private and runs a complete practice round in se
   await board.getByText("Answers are hidden", { exact: true }).waitFor();
   await button(practice, "Reveal answers").click();
   await board.getByText("Indigo", { exact: true }).waitFor();
+  const previous = student.url();
+  await button(practice, "Activity options").click();
+  await button(practice.getByRole("dialog"), "Switch session").click();
+  await button(practice.getByRole("dialog"), "Start new session").click();
+  await student.waitForURL(url => url.origin === new URL(previous).origin && url.href !== previous);
+  await student.locator("textarea").fill("Amber");
+  assert.equal(await student.getByText("Indigo", { exact: true }).count(), 0);
+  await button(student, "Send answer").click();
+  await practice.getByText("Amber", { exact: true }).waitFor();
   await button(practice, "End session").click();
   await button(practice.getByRole("dialog"), "End session").click();
   await student.getByText("This link has ended.").waitFor();

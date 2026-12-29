@@ -52,7 +52,7 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
   const current = useResource<Activity>(path, 3000);
   const activity = current.data ?? initial;
   const mode = useResource<{ practice: boolean; networks: string[] }>("/api/studio");
-  const [network, setNetwork] = useState("");
+  const [selectedNetwork, setSelectedNetwork] = useState<string>();
   const networks = mode.data?.networks ?? [];
   const session = useResource<LiveSession>("/api/relay/session", 2500);
   const history = useResource<SessionRecord[]>(path + "/sessions", 12000);
@@ -71,7 +71,9 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
   const hidden = activity.boardVisibility === "hidden";
   const open = activity.state === "open";
   const practice = mode.data?.practice;
-  const keepConnection = !practice && !network && live?.joinUrl.startsWith("https://");
+  const liveNetwork = !practice && live?.joinUrl.startsWith("http:") ? new URL(live.joinUrl).hostname : "";
+  const network = selectedNetwork ?? (networks.includes(liveNetwork) ? liveNetwork : "");
+  const keepConnection = Boolean(live && network === liveNetwork);
   const waiting = secondsLeft > 0 && !network && !keepConnection;
   const waitLabel = `Try again in ${secondsLeft}s`;
   const board = "/board/" + id;
@@ -95,7 +97,7 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
     setOverlay(next);
     setError("");
     setResume("");
-    setNetwork("");
+    setSelectedNetwork(undefined);
   }
   const close = () => show(null);
 
@@ -222,7 +224,8 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
             </button>
           </> : <>
             <h2>{practice ? "Rehearse a lesson" : "Invite students"}</h2>
-            {(!overlay && linkStatus) || <p className="hint">{practice ? "Try the student view on this computer. Practice uses a separate library." :
+            {(!overlay && linkStatus) || <p className="hint">{live && keepConnection ? "Start this question to show it on joined screens." :
+              practice ? "Try the student view on this computer. Practice uses a separate library." :
               "Start a session to get a student link and QR code. Answers stay hidden until you reveal them."}</p>}
             <button className="button primary" disabled={busy || !ready || (waiting && !networks.length)} onClick={start}>
               <Radio />{busy ? "Starting…" : waiting && !networks.length ? waitLabel : practice ? "Start practice" : "Start live session"}
@@ -262,15 +265,15 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
     {overlay === "launch" && <Dialog title={activity.title} close={close} busy={busy}>
       <div className="stack launch">
         {here && <a href={board} className="button primary"><MonitorPlay />Open live board</a>}
-        {live && <p>{keepConnection ? "PinBoard will keep the Internet connection. The old link will close and students can scan the new QR code." :
-          here ? "Switching sessions ends the current student link." :
-          "Starting this activity will end the other live session. Its answers will be saved."}</p>}
+        {live && ready && <p>{keepConnection ? practice ? "The open student view will follow automatically." :
+          "Joined students will see this question automatically. Only new arrivals need the new QR code." :
+          "Changing the connection ends the current link. Everyone will need to scan the new QR code."}</p>}
         {history.error || session.error || mode.error ? <ErrorBox retry={refresh}>Couldn’t check your sessions.</ErrorBox> :
           !ready ? <p role="status">Checking sessions…</p> : <>
             {records.length > 0 && <p>Start with an empty board or continue a saved session. Earlier answers stay in your library.</p>}
             {networks.length > 0 && <div className="connection">
               <label>Student connection
-                <select disabled={busy} value={network} onChange={event => { setNetwork(event.target.value); setError(""); }}>
+                <select disabled={busy} value={network} onChange={event => { setSelectedNetwork(event.target.value); setError(""); }}>
                   <option value="">Internet · Cloudflare</option>
                   {networks.map(address => <option key={address} value={address}>Same Wi-Fi · {address}</option>)}
                 </select>

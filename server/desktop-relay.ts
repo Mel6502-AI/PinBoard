@@ -57,7 +57,11 @@ export class DesktopRelay implements Relay {
   }
 
   async verifySwitch() {
-    return !this.listener && (!this.tunnel.verifySwitch || this.tunnel.verifySwitch());
+    if (this.listener) {
+      const address = this.listener.address();
+      return this.listener.listening && !!address && typeof address !== "string" && this.networks().includes(address.address);
+    }
+    return !this.tunnel.verifySwitch || this.tunnel.verifySwitch();
   }
 
   bindSession(base: string, token: string) {

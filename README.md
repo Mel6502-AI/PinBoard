@@ -1,6 +1,6 @@
 # PinBoard
 
-Host a brainstorm, quick poll or scored question on your Mac or Windows PC. Students scan a QR code and answer in their phone browser without an account or app. You review responses privately and decide when to reveal them on the class board.
+Host a brainstorm, quick poll or scored question on your Mac or Windows PC. Students scan once and answer each question in their phone browser without an account or app. You review responses privately and decide when to reveal them on the class board.
 
 **[Download PinBoard](#download-pinboard)** · **[Run a class](#run-a-class)** · **[Try the sample board](https://melvynkui.com/pinboard)** · **[Development and tests](docs/development.md)**
 
@@ -55,7 +55,13 @@ Open Teacher Studio in the desktop app. Your computer hosts the session and stor
 
 In Internet mode, PinBoard checks that the student link reaches your computer before showing the QR code. If the address is slow to appear, the app retries automatically for up to two minutes. Leave Teacher Studio open while it checks.
 
-**Teaching several activities in one lesson?** Choose **Switch activity**, pick the next question and start it with **Internet** selected. PinBoard keeps the connection and gives the next activity a fresh QR code. Share that code with the class. The previous link stops accepting answers and its results stay in your library. Use **Activity options → Switch session** to start another round of the same question.
+### One scan per lesson
+
+1. Students scan the first QR code, tap **Join activity** and keep that tab open. A student who locks their phone or loses the connection catches up when they return.
+2. Choose **Switch activity**, pick the next question and start it. Keep the same **Internet** or **Same Wi-Fi** connection. The question appears automatically on joined phones. Only late arrivals need the current QR code. Previous codes stop accepting new students.
+3. For another round of the same question, use **Activity options → Switch session**. **Start new session** gives everyone a blank form. **Resume session** brings back saved answers for that round. If a question asks for a nickname, students enter it once for the lesson. Anonymous questions stay anonymous.
+
+Use **End session** before a different group joins. Starting again, changing networks or replacing a lost connection requires a fresh scan.
 
 **End session** closes the connection. Starting again afterwards requires a new temporary address. If Cloudflare limits new addresses, PinBoard pauses new Internet requests for one minute and shows when you can try again. Cloudflare decides when the restriction lifts. **Same Wi-Fi** remains available on a trusted private network.
 
@@ -76,7 +82,7 @@ Keep PinBoard running and the teacher computer awake during class. A live link e
 - If your computer cannot connect to the new tunnel address, PinBoard can look up that temporary hostname using Cloudflare DNS over HTTPS. The lookup contains only the hostname. Your system DNS settings stay unchanged.
 - The phone scanner processes images on the device. Camera access is optional. Android opens class links in your browser. Offline rounds stay in local storage, which can be lost if you clear the app or browser data.
 - Anyone with an active student link can join. Nicknames do not verify identity. Avoid asking for sensitive information. In Internet mode, Cloudflare handles requests in transit.
-- Browsers that allow local storage can restore a student's own submissions on reload. Students do not receive other students’ answers or the answer key.
+- A joined browser holds a private lesson pass. Your computer keeps the list of passes in memory until the lesson ends. The QR contains only the invitation. Browsers that allow local storage can restore a student's own submissions on reload. Students do not receive other students’ answers or the answer key.
 - Archive keeps an activity indefinitely. The bin lets you restore a discarded activity or folder for one calendar month. Expired items are permanently removed at startup, on library access or during hourly cleanup.
 - Keep the data folder and database backups out of source control.
 

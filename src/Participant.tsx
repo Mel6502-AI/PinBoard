@@ -28,28 +28,86 @@ export function StudentEntry() {
 }
 
 type Own = { brainstormEntries?: Array<{ id: string; text: string }>; mcqSelection?: string[] };
+type Question = { activity: Activity; joinToken?: string; capability?: string };
+const lessonKey = (token: string) => "pinboard:lesson:" + token;
+
 function recall(key: string) {
   try { return localStorage.getItem(key); } catch { return null; }
 }
 
 export function Participant({ token }: { token: string }) {
+  const [pass, setPass] = useState(() => recall(lessonKey(token)));
+  const [remember, setRemember] = useState(true);
+  const state = useResource<Question>(pass ? "/api/lesson" : "/api/sessions/" + token,
+    pass ? 2000 : 22000, pass, pass ? "POST" : "GET");
+  const current = state.data?.joinToken ?? token;
+  const { refresh } = state;
+  const ended = state.error === "session_not_available";
+
+  useEffect(() => {
+    if (!pass || ended) return;
+    function catchUp() { if (!document.hidden) refresh(); }
+    document.addEventListener("visibilitychange", catchUp);
+    window.addEventListener("pageshow", catchUp);
+    window.addEventListener("online", catchUp);
+    return () => {
+      document.removeEventListener("visibilitychange", catchUp);
+      window.removeEventListener("pageshow", catchUp);
+      window.removeEventListener("online", catchUp);
+    };
+  }, [pass, ended, refresh]);
+
+  useEffect(() => {
+    if (!pass) return;
+    if (ended) {
+      try { localStorage.removeItem(lessonKey(current)); } catch { /* Storage is optional. */ }
+      return;
+    }
+    // Keep the address shareable. The private pass never goes in the URL.
+    const previous = window.location.pathname.split("/")[2];
+    try {
+      localStorage.setItem(lessonKey(current), pass);
+      if (current !== previous) localStorage.removeItem(lessonKey(previous));
+    } catch { setRemember(false); }
+    if (current !== previous) {
+      window.history.replaceState(null, "", "/join/" + current);
+      window.scrollTo(0, 0);
+    }
+  }, [pass, current, ended]);
+
+  if (ended) return <StudentPage>
+    <h1>This link has ended.</h1><p>Ask your teacher for the current QR code.</p>
+  </StudentPage>;
+  if (!state.data) return <StudentPage>{state.error ?
+    <ErrorBox retry={refresh}>Can’t connect. Check your connection and keep this tab open.</ErrorBox> :
+    <p role="status">Connecting…</p>}</StudentPage>;
+
+  // A new invitation remounts the form, including drafts, selections and
+  // any pending submission. A late response can only update the old form.
+  return <AnswerForm key={current} token={current} question={state.data} pass={pass}
+    follow={setPass} remember={remember} connectionError={state.error} refresh={refresh} />;
+}
+
+function AnswerForm({ token, question, pass, follow, remember, connectionError, refresh }: {
+  token: string; question: Question; pass: string | null; follow: (pass: string) => void;
+  remember: boolean; connectionError: string; refresh: () => void;
+}) {
   const key = "sharedboard:" + token;
   const path = "/api/sessions/" + token;
-  const [capability, setCapability] = useState(() => recall(key));
+  const [localCapability, setCapability] = useState(() => pass ? null : recall(key));
+  const capability = question.capability ?? localCapability;
   const [own, setOwn] = useState<Own | null>(null);
   const [nickname, setNickname] = useState("");
   const [text, setText] = useState("");
   const [selection, setSelection] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  const [remember, setRemember] = useState(true);
   const [retry, setRetry] = useState(0);
-  const state = useResource<{ activity: Activity }>(path, capability ? 4000 : 22000, capability);
-  const activity = state.data?.activity;
+  const { activity } = question;
   const joined = Boolean(capability && own);
   const entries = own?.brainstormEntries ?? [];
   const saved = own?.mcqSelection ?? [];
-  const selected = selection.filter(id => activity?.options?.some(option => option.id === id));
+  const selected = selection.filter(id => activity.options?.some(option => option.id === id));
   const same = saved.length === selected.length && saved.every(id => selected.includes(id));
 
   function reset() {
@@ -63,7 +121,11 @@ export function Participant({ token }: { token: string }) {
   useEffect(() => {
     if (!capability || own) return;
     const controller = new AbortController();
-    api<Own>(path + "/me", { headers: { Authorization: "Bearer " + capability }, signal: controller.signal })
+    let timer: number;
+    api<Own>(path + "/me", {
+      headers: { Authorization: "Bearer " + capability },
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+    })
       .then(result => {
         if (controller.signal.aborted) return;
         setOwn(result);
@@ -71,21 +133,28 @@ export function Participant({ token }: { token: string }) {
         setError("");
       }).catch(reason => {
         if (controller.signal.aborted) return;
-        if (reason.message === "invalid_capability") reset();
-        else setError("Couldn’t restore your answers.");
+        if (reason.message === "invalid_capability") {
+          if (pass) refresh();
+          else reset();
+        } else {
+          setError("Couldn’t restore your answers. Trying again…");
+          timer = window.setTimeout(() => setRetry(x => x + 1), 3000);
+        }
       });
-    return () => controller.abort();
-  }, [capability, own, retry, path]);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [capability, own, retry, path, pass, refresh]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (sending || !activity) return;
+    if (sending || connectionError || activity.state !== "open") return;
     setSending(true);
     setError("");
     try {
       if (!capability) {
-        const result = await send<{ capability: string }>(path + "/join", activity.identityMode === "nickname" ? { nickname } : {});
-        try { localStorage.setItem(key, result.capability); } catch { setRemember(false); }
+        const result = await send<{ capability: string; lessonPass?: string }>(path + "/join",
+          activity.identityMode === "nickname" ? { nickname } : {}, "POST", pass ?? undefined);
+        if (result.lessonPass) follow(result.lessonPass);
+        else try { localStorage.setItem(key, result.capability); } catch { /* This tab still works. */ }
         setOwn({});
         setCapability(result.capability);
       } else if (activity.type === "brainstorm") {
@@ -98,7 +167,9 @@ export function Participant({ token }: { token: string }) {
       }
     } catch (reason) {
       const code = reason instanceof Error ? reason.message : "";
-      if (code === "invalid_capability") reset();
+      if (code === "invalid_capability") {
+        if (!pass) reset();
+      }
       else if (code === "entry_limit_reached") {
         setOwn(null);
         setError("You’ve sent all your answers.");
@@ -106,40 +177,34 @@ export function Participant({ token }: { token: string }) {
       else if (code === "invalid_selection") setError("The choices changed. Select your answer again.");
       else if (code === "rate_limited") setError("Please wait a minute before trying again.");
       else setError("Couldn’t confirm your submission. Check your connection and try again.");
-      state.refresh();
+      refresh();
     } finally { setSending(false); }
   }
-
-  if (state.error === "session_not_available") return <StudentPage>
-    <h1>This link has ended.</h1><p>Ask your teacher for the current QR code.</p>
-  </StudentPage>;
-  if (!activity) return <StudentPage>{state.error ?
-    <ErrorBox retry={state.refresh}>Can’t connect. Check your internet connection or ask your teacher for a new link.</ErrorBox> :
-    <p role="status">Connecting…</p>}</StudentPage>;
 
   const limit = activity.entryLimit ?? 1;
   const max = activity.maxEntryLength ?? 100;
   const paused = activity.state !== "open";
-  const disabled = sending || paused || Boolean(state.error);
+  const disabled = sending || paused || Boolean(connectionError);
   const multiple = activity.selectionMode === "multiple";
   const nicknameRequired = activity.identityMode === "nickname";
   return <StudentPage>
     <div className="spread">
       <span className="label">{activityType(activity.type)}</span>
-      {joined && !state.error && <span className={"status " + (paused ? "" : "live")}>{paused ? "Paused" : "Connected"}</span>}
+      {joined && !connectionError && <span className={"status " + (paused ? "" : "live")}>{paused ? "Paused" : "Connected"}</span>}
     </div>
-    <h1>{activity.prompt}</h1>
-    {state.error && <ErrorBox retry={state.refresh}>Connection lost. Trying to reconnect…</ErrorBox>}
-    {paused && <div className="library-note" role="status">Responses are paused. <button type="button" className="text-button" onClick={state.refresh}>Check again</button></div>}
+    <h1 aria-live="polite">{activity.prompt}</h1>
+    {connectionError && <ErrorBox retry={refresh}>Connection lost. Trying to reconnect… If class has ended, you can close this tab.</ErrorBox>}
+    {paused && <div className="library-note" role="status">Responses are paused. <button type="button" className="text-button" onClick={refresh}>Check again</button></div>}
     {capability && !own ? (error ? <ErrorBox retry={() => { setError(""); setRetry(x => x + 1); }}>{error}</ErrorBox> :
       <p role="status">Restoring your answers…</p>) :
       <form className="stack" onSubmit={submit}>
-        {!joined ? <>
+        {!joined ? pass && paused ? null : <>
           {nicknameRequired ? <label>Nickname<input autoComplete="nickname" maxLength={40} required disabled={sending}
             placeholder="Enter a nickname" value={nickname} onChange={e => setNickname(e.target.value)} /></label> :
             <p>You’ll join anonymously. Your teacher can share answers on the class board.</p>}
+          {nicknameRequired && <p className="hint">We’ll reuse your nickname for questions that ask for it in this lesson.</p>}
           <button className="button primary" disabled={disabled || (nicknameRequired && !nickname.trim())}>
-            {sending ? "Joining…" : "Join activity"}<ArrowRight />
+            {sending ? "Joining…" : pass ? "Continue" : "Join activity"}<ArrowRight />
           </button>
         </> : activity.type === "brainstorm" ? <>
           {entries.length < limit && <>
@@ -175,6 +240,7 @@ export function Participant({ token }: { token: string }) {
           <p role="status" className="hint">{saved.length > 0 && (same ? "Saved. You can change your answer while responses are open." : "Your changes haven’t been sent yet.")}</p>
         </>}
         {error && <ErrorBox>{error}</ErrorBox>}
+        {pass && remember && <p className="hint">Keep this tab open. The next question will appear here.</p>}
         {!remember && <p className="hint">Keep this tab open. Your browser can’t restore answers after a reload.</p>}
       </form>}
   </StudentPage>;

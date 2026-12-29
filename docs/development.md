@@ -80,9 +80,19 @@ For a live check, start a fresh packaged app with a disposable library and no
 DNS overrides. Choose **Start live session → Internet**. Scan the QR with
 a phone on a separate network, submit an anonymous answer and verify that it
 reaches Teacher Studio. Switch to another activity with Internet selected.
-Confirm the hostname stays the same, the previous QR stops working, and an
-answer through the new QR reaches only the new activity. End the session
-and confirm that the connection closes.
+Keep the phone tab open. Confirm that the hostname stays the same and the
+next question appears without scanning or tapping Join again. Submit a new
+answer and check each round separately. In a fresh browser, the previous QR
+must be closed and the current one must admit late arrivals. Repeat using
+Same Wi-Fi on a trusted network. End the session and confirm that the
+connection closes and a subsequent class requires a new scan.
+
+Only an admitted phone receives a lesson pass. It checks `POST /api/lesson`
+every two seconds and on return to the tab. The first check after a switch
+enrols that phone in the current round. The pass cannot submit answers.
+Each invitation has its own response capabilities. The teacher process keeps
+the association between rounds in memory and discards it on End session.
+`pnpm test:load` checks that duplicate requests count each student once.
 
 ## Phone app
 

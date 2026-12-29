@@ -90,6 +90,7 @@ export function JoinDialog({ session, close }: { session: LiveSession; close: ()
   return <Dialog title={practice ? "Try the student view" : "Scan to join"} close={close} className="join-dialog">
     {practice ? <p>Practice links only work on this computer.</p> :
       <img src={session.qrDataUrl} alt="QR code for students to join this activity" />}
+    {!practice && <p className="hint">Scan once, join and keep the tab open for the next question.</p>}
     <ShareLink session={session} />
   </Dialog>;
 }

@@ -6,6 +6,7 @@ import { openDatabase, transact } from "./database.js";
 import { TunnelRateLimit, type Relay } from "./relay.js";
 import { createSecret, hashSecret } from "./security.js";
 import { mountLibrary } from "./library.js";
+import { Lesson } from "./lesson.js";
 
 const colorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const boardStyleSchema = z.object({
@@ -100,12 +101,14 @@ const editActivitySchema = z
 
 export function createTeacherApp({
   databasePath,
+  lesson = new Lesson(),
   relay,
   practice = false,
   desktop = false,
   participantOrigin = "http://127.0.0.1:4311",
 }: {
   databasePath: string;
+  lesson?: Lesson;
   relay?: Relay;
   practice?: boolean;
   desktop?: boolean;
@@ -130,7 +133,6 @@ export function createTeacherApp({
     };
   }
   const app = express();
-  let liveSession: { activityId: string; roundId: string; joinToken: string; joinUrl: string; qrDataUrl: string; expiresAt: string } | undefined;
   const latestRound = database.prepare("SELECT round_id AS id FROM live_sessions WHERE activity_id = ? ORDER BY rowid DESC LIMIT 1");
   const findRound = database.prepare("SELECT 1 FROM live_sessions WHERE activity_id = ? AND round_id = ? LIMIT 1");
   let creatingSession = false;
@@ -148,8 +150,8 @@ export function createTeacherApp({
   app.use(express.json({ limit: "16kb" }));
   app.get("/api/studio", (_request, response) => response.json({ practice, desktop, networks: relay?.networks?.() ?? [] }));
   const library = mountLibrary(app, database, async (ids) => {
-    if (liveSession && ids.includes(liveSession.activityId)) {
-      liveSession = undefined;
+    if (lesson.session && ids.includes(lesson.session.activityId)) {
+      lesson.end();
       if (relay) await relay.stop();
     }
   });
@@ -190,7 +192,7 @@ export function createTeacherApp({
       response.status(400).json({ error: "invalid_local_url" });
       return;
     }
-    if (startingRelay || creatingSession || (liveSession && liveSession.expiresAt > new Date().toISOString())) {
+    if (startingRelay || creatingSession || (lesson.session && lesson.session.expiresAt > new Date().toISOString())) {
       response.status(409).json({ error: "live_session_already_open" });
       return;
     }
@@ -215,14 +217,14 @@ export function createTeacherApp({
   });
 
   app.post("/api/relay/stop", async (request, response) => {
-    if (request.body?.joinToken !== undefined && request.body.joinToken !== liveSession?.joinToken) {
+    if (request.body?.joinToken !== undefined && request.body.joinToken !== lesson.session?.joinToken) {
       response.status(409).json({ error: "live_session_already_open" });
       return;
     }
-    if (liveSession) {
+    if (lesson.session) {
       database.prepare("UPDATE live_sessions SET stopped_at = ? WHERE join_token_hash = ? AND stopped_at IS NULL")
-        .run(new Date().toISOString(), hashSecret(liveSession.joinToken));
-      liveSession = undefined;
+        .run(new Date().toISOString(), hashSecret(lesson.session.joinToken));
+      lesson.end();
     }
     if (relay) await relay.stop();
     response.status(204).end();
@@ -230,8 +232,8 @@ export function createTeacherApp({
 
   app.get("/api/relay/session", (_request, response) => {
     response.set("Cache-Control", "no-store");
-    if (liveSession && liveSession.expiresAt > new Date().toISOString()) {
-      response.json(liveSession);
+    if (lesson.session && lesson.session.expiresAt > new Date().toISOString()) {
+      response.json(lesson.session);
     } else {
       response.status(204).end();
     }
@@ -424,8 +426,8 @@ export function createTeacherApp({
       return;
     }
     const ids = library.change(request.params.activityId, "trash");
-    if (liveSession && ids.includes(liveSession.activityId)) {
-      liveSession = undefined;
+    if (lesson.session && ids.includes(lesson.session.activityId)) {
+      lesson.end();
       if (relay) void relay.stop();
     }
     response.status(204).end();
@@ -500,12 +502,12 @@ export function createTeacherApp({
       return;
     }
     const { publicBaseUrl, replaceJoinToken, newRound } = parsed.data;
-    const previous = liveSession;
+    const previous = lesson.session;
     const switching = replaceJoinToken !== undefined;
     // Only a teacher who still has the current invitation can switch in place.
-    // Practice and Wi-Fi use separate listeners and always start normally.
-    if (switching && (!relay?.bindSession || practice || !previous || previous.joinToken !== replaceJoinToken ||
-        previous.expiresAt <= new Date().toISOString() || !previous.joinUrl.startsWith("https://") ||
+    // Stay on the same verified Internet, Wi-Fi or local practice listener.
+    if (switching && ((practice ? publicBaseUrl !== participantOrigin : !relay?.bindSession) ||
+        !previous || previous.joinToken !== replaceJoinToken || previous.expiresAt <= new Date().toISOString() ||
         new URL(previous.joinUrl).origin !== publicBaseUrl)) {
       response.status(409).json({ error: "live_session_already_open" });
       return;
@@ -544,7 +546,7 @@ export function createTeacherApp({
       const createdAt = new Date();
       const now = createdAt.toISOString();
       const item = library.get(activity.id);
-      if (liveSession !== previous || (switching && previous && previous.expiresAt <= now) ||
+      if (lesson.session !== previous || (switching && previous && previous.expiresAt <= now) ||
           !item || item.trashed_at || item.archived_at) {
         response.status(409).json({ error: "live_session_already_open" });
         return;
@@ -569,7 +571,7 @@ export function createTeacherApp({
         if (newRound) database.prepare("UPDATE activities SET board_visibility = 'hidden' WHERE id = ?").run(activity.id);
       });
       const result = { activityId: activity.id, roundId, joinToken, joinUrl, qrDataUrl, expiresAt };
-      if (relay) liveSession = result;
+      if (relay) lesson.start(result, replaceJoinToken);
       response.status(201).json(result);
     } finally {
       creatingSession = false;
@@ -584,7 +586,7 @@ export function createTeacherApp({
       response.status(404).json({ error: "session_not_found" });
       return;
     }
-    if (liveSession?.joinToken === request.params.joinToken) liveSession = undefined;
+    if (lesson.session?.joinToken === request.params.joinToken) lesson.end();
     response.status(204).end();
   });
 
@@ -628,7 +630,7 @@ export function createTeacherApp({
     }) => {
       if (request.query.board !== "1") return response.json(values);
       const current = presentActivity(activity);
-      const session = liveSession?.activityId === activity.id && liveSession.expiresAt > new Date().toISOString() ? liveSession : undefined;
+      const session = lesson.session?.activityId === activity.id && lesson.session.expiresAt > new Date().toISOString() ? lesson.session : undefined;
       const revealed = current.boardVisibility === "revealed";
       return response.json({
         activity: { ...current, options: current.options?.map(({ id, text }) => ({ id, text })) },

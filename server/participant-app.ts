@@ -3,6 +3,7 @@ import express from "express";
 import { z } from "zod";
 import { openDatabase } from "./database.js";
 import { createSecret, hashSecret, readBearer } from "./security.js";
+import { Lesson, type Member } from "./lesson.js";
 
 type SessionContext = {
   session_id: string;
@@ -41,7 +42,7 @@ function presentActivity(
   };
 }
 
-export function createParticipantApp({ databasePath }: { databasePath: string }) {
+export function createParticipantApp({ databasePath, lesson = new Lesson() }: { databasePath: string; lesson?: Lesson }) {
   const database = openDatabase(databasePath);
   const app = express();
   const rateWindows = new Map<string, { startedAt: number; count: number }>();
@@ -135,24 +136,55 @@ export function createParticipantApp({ databasePath }: { databasePath: string })
       ) as ParticipantContext | undefined;
   }
 
-  app.get("/api/sessions/:joinToken", (request, response) => {
-    const session = activeSession(request.params.joinToken);
-    if (!session) {
-      response.status(404).json({ error: "session_not_available" });
-      return;
-    }
+  function activityForStudent(session: SessionContext) {
     const options =
       session.type === "mcq"
         ? (database
             .prepare("SELECT id, text FROM mcq_options WHERE activity_id = ? ORDER BY position")
             .all(session.activity_id) as Array<{ id: string; text: string }>)
         : [];
-    response.json({ activity: presentActivity(session, options) });
+    return presentActivity(session, options);
+  }
+
+  function enter(session: SessionContext, joinToken: string, member?: Member, nickname = member?.nickname): Member {
+    if (member?.joinToken === joinToken) return member;
+    const participants = member?.participants ?? new Map<string, string>();
+    const round = [session.activity_id, lesson.session?.roundId, session.identity_mode].join(":");
+    const previous = participants.get(round);
+    const capability = createSecret(32);
+    if (previous) {
+      // Resuming a saved round restores the same vote and entry limit. Only
+      // the new invitation and response capability can access it.
+      database.prepare("UPDATE participants SET live_session_id = ?, capability_hash = ? WHERE id = ?")
+        .run(session.session_id, hashSecret(capability), previous);
+    } else {
+      const id = randomUUID();
+      database.prepare(`
+          INSERT INTO participants (id, live_session_id, capability_hash, nickname, joined_at)
+          VALUES (?, ?, ?, ?, ?)
+        `).run(id, session.session_id, hashSecret(capability),
+          session.identity_mode === "nickname" ? nickname ?? null : null, new Date().toISOString());
+      participants.set(round, id);
+    }
+    const admission = { joinToken, capability, nickname, participants };
+    return member ? Object.assign(member, admission) : admission;
+  }
+
+  app.get("/api/sessions/:joinToken", (request, response) => {
+    const session = activeSession(request.params.joinToken);
+    if (!session) {
+      response.status(404).json({ error: "session_not_available" });
+      return;
+    }
+    response.json({ activity: activityForStudent(session) });
   });
 
   app.post("/api/sessions/:joinToken/join", (request, response) => {
-    const session = activeSession(request.params.joinToken);
-    if (!session) {
+    const { joinToken } = request.params;
+    const session = activeSession(joinToken);
+    const pass = readBearer(request.headers.authorization);
+    const member = lesson.member(pass);
+    if (!session || (pass && (!member || lesson.session?.joinToken !== joinToken))) {
       response.status(404).json({ error: "session_not_available" });
       return;
     }
@@ -161,30 +193,34 @@ export function createParticipantApp({ databasePath }: { databasePath: string })
       return;
     }
     const parsed = z.object({ nickname: z.string().trim().min(1).max(40).optional() }).safeParse(request.body);
-    if (!parsed.success || (session.identity_mode === "nickname" && !parsed.data?.nickname)) {
+    const nickname = session.identity_mode === "nickname" ? member?.nickname ?? parsed.data?.nickname : member?.nickname;
+    if (!parsed.success || (session.identity_mode === "nickname" && !nickname)) {
       response.status(400).json({ error: "nickname_required" });
       return;
     }
-    const capability = createSecret(32);
-    database
-      .prepare(`
-        INSERT INTO participants (id, live_session_id, capability_hash, nickname, joined_at)
-        VALUES (?, ?, ?, ?, ?)
-      `)
-      .run(
-        randomUUID(),
-        session.session_id,
-        hashSecret(capability),
-        session.identity_mode === "nickname" ? parsed.data.nickname ?? null : null,
-        new Date().toISOString(),
-      );
-    const options =
-      session.type === "mcq"
-        ? (database
-            .prepare("SELECT id, text FROM mcq_options WHERE activity_id = ? ORDER BY position")
-            .all(session.activity_id) as Array<{ id: string; text: string }>)
-        : [];
-    response.status(201).json({ capability, activity: presentActivity(session, options) });
+    const admission = enter(session, joinToken, member, nickname);
+    const lessonPass = pass ?? lesson.admit(admission);
+    response.status(201).json({ capability: admission.capability, lessonPass, activity: activityForStudent(session) });
+  });
+
+  // Only a joined phone can follow. Enrol it once, on its first check of
+  // this question. Sleeping phones skip missed questions without being counted.
+  app.post("/api/lesson", (request, response) => {
+    const member = lesson.member(readBearer(request.headers.authorization));
+    const joinToken = lesson.session?.joinToken;
+    const session = member && joinToken && activeSession(joinToken);
+    if (!member || !joinToken || !session) {
+      response.status(404).json({ error: "session_not_available" });
+      return;
+    }
+    if (member.joinToken !== joinToken && session.state === "open" &&
+        (session.identity_mode === "anonymous" || member.nickname)) {
+      enter(session, joinToken, member);
+    }
+    response.json({
+      joinToken, activity: activityForStudent(session),
+      capability: member.joinToken === joinToken ? member.capability : undefined,
+    });
   });
 
   app.get("/api/sessions/:joinToken/me", (request, response) => {

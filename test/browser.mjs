@@ -9,6 +9,7 @@ import { chromium, webkit } from "playwright";
 import { DesktopRelay } from "../dist/server/desktop-relay.js";
 import { createTeacherApp } from "../dist/server/teacher-app.js";
 import { createParticipantApp } from "../dist/server/participant-app.js";
+import { Lesson } from "../dist/server/lesson.js";
 
 const engine = process.env.PINBOARD_BROWSER === "webkit" ? webkit : chromium;
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -40,7 +41,8 @@ async function classroom(context, wifi = false, internet) {
     return "http://127.0.0.1:" + server.address().port;
   }
 
-  const participants = createParticipantApp({ databasePath });
+  const lesson = new Lesson();
+  const participants = createParticipantApp({ databasePath, lesson });
   const student = await listen(participants);
   const relay = wifi
     ? new DesktopRelay(participants, internet ?? {
@@ -50,7 +52,7 @@ async function classroom(context, wifi = false, internet) {
     : { start: async () => student, stop: async () => {} };
   context.after(() => relay.stop());
   const home = await listen(createTeacherApp({
-    databasePath, practice: !wifi, desktop: wifi, relay, participantOrigin: student,
+    databasePath, practice: !wifi, desktop: wifi, relay, participantOrigin: student, lesson,
   }));
   async function page(width, height) {
     const tab = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
@@ -62,7 +64,7 @@ async function classroom(context, wifi = false, internet) {
   const phone = await page(320, 740);
   const board = await page(1280, 800);
   await teacher.goto(home);
-  return { teacher, phone, board, home, student };
+  return { teacher, phone, board, home, student, page };
 }
 
 async function fits(page) {
@@ -140,9 +142,9 @@ test("a revised vote survives a reload and a teacher edit", async context => {
   await fits(teacher);
 });
 
-test("Studio switches activities without a second Internet setup and closes on End session", async context => {
+test("one Internet scan follows activities and new rounds until the connection ends", async context => {
   let starts = 0, open = false;
-  const { teacher, phone, home, student } = await classroom(context, true, {
+  const { teacher, phone, home, student, page } = await classroom(context, true, {
     async start() { starts++; open = true; return "https://lesson.example.invalid"; },
     bindSession: () => open,
     async stop() { open = false; },
@@ -174,17 +176,34 @@ test("Studio switches activities without a second Internet setup and closes on E
   const next = await session();
   assert.equal(next.activityId, second.id);
   assert.notEqual(first.joinToken, next.joinToken);
-  await phone.getByText("This link has ended.").waitFor();
-  await phone.goto(student + new URL(next.joinUrl).pathname);
-  await button(phone, "Join activity").click();
+  await phone.getByRole("heading", { name: "What next?" }).waitFor();
+  assert.equal(phone.url(), student + new URL(next.joinUrl).pathname);
+  assert.equal(await phone.getByText("Apple", { exact: true }).count(), 0);
+  const late = await page(390, 800);
+  await late.goto(student + new URL(first.joinUrl).pathname);
+  await late.getByText("This link has ended.").waitFor();
+  await late.goto(student + new URL(next.joinUrl).pathname);
+  await button(late, "Join activity").click();
+  await late.locator("textarea").waitFor();
   await phone.locator("textarea").fill("Pear");
   await button(phone, "Send answer").click();
   await teacher.getByText("Pear", { exact: true }).waitFor();
+  await phone.reload();
+  await phone.getByText("Pear", { exact: true }).waitFor();
+  assert.equal(await late.getByText("Pear", { exact: true }).count(), 0);
+  // A transient restore failure must not leave a student waiting for a tap.
+  await late.route("**/me", route => route.abort(), { times: 1 });
   await button(teacher, "Activity options").click();
   await button(dialog, "Switch session").click();
   await button(dialog, "Start new session").click();
   await dialog.waitFor({ state: "hidden" });
-  assert.notEqual((await session()).joinToken, next.joinToken);
+  const fresh = await session();
+  assert.notEqual(fresh.joinToken, next.joinToken);
+  await phone.waitForURL(student + new URL(fresh.joinUrl).pathname);
+  await late.waitForURL(phone.url());
+  await late.locator("textarea").waitFor();
+  await phone.locator("textarea").waitFor();
+  assert.equal(await phone.getByText("Pear", { exact: true }).count(), 0);
   assert.equal(starts, 1);
   assert.equal(open, true);
   // Only losing the underlying process should require a replacement tunnel.
@@ -195,6 +214,7 @@ test("Studio switches activities without a second Internet setup and closes on E
   await dialog.waitFor({ state: "hidden" });
   assert.equal(starts, 2);
   assert.equal(open, true);
+  await phone.getByText("This link has ended.").waitFor();
   await button(teacher, "End session").click();
   await button(dialog, "End session").click();
   await button(teacher, "Start live session").waitFor();
@@ -276,8 +296,98 @@ test("trusted Wi-Fi uses a student-only listener and shuts it down when the clas
   await board.getByText("Answers are hidden", { exact: true }).waitFor();
   await button(teacher, "Reveal answers").click();
   await board.getByText("Autumn", { exact: true }).waitFor();
+  const poll = await (await teacher.request.post(home + "/api/activities", { data: {
+    title: "Weather", prompt: "What is the forecast?", type: "mcq", identityMode: "anonymous", selectionMode: "single",
+    options: [{ text: "Rain", correct: true }, { text: "Sun", correct: false }],
+  } })).json();
+  await phone.locator("textarea").fill("Unsent");
+  await button(teacher, "Switch activity").click();
+  await link(dialog, poll.title).click();
+  await button(teacher, "Start live session").click();
+  await dialog.getByText(/Joined students/).waitFor();
+  assert.equal(await connection.inputValue(), "127.0.0.1");
+  await connection.selectOption("");
+  await dialog.getByText(/Everyone will need to scan/).waitFor();
+  await connection.selectOption("127.0.0.1");
+  await button(dialog, "Start live session").click();
+  await button(teacher, "End session").waitFor();
+  const next = await (await teacher.request.get(home + "/api/relay/session")).json();
+  assert.equal(new URL(next.joinUrl).origin, new URL(session.joinUrl).origin);
+  assert.notEqual(next.joinToken, session.joinToken);
+  await phone.getByRole("heading", { name: poll.prompt }).waitFor();
+  assert.equal(phone.url(), next.joinUrl);
+  assert.equal(await phone.locator("textarea").count(), 0);
+  await phone.getByText("Rain", { exact: true }).click();
+  await button(phone, "Send answer").click();
+  await button(phone, "Answer saved").waitFor();
+  await fits(phone);
+  const results = await (await teacher.request.get(home + "/api/activities/" + poll.id + "/results")).json();
+  assert.equal(results.joinedCount, 1);
+  assert.equal(results.correctCount, 1);
   await button(teacher, "End session").click();
   await button(teacher.getByRole("dialog"), "End session").click();
   await button(teacher, "Start live session").waitFor();
   await assert.rejects(fetch(session.joinUrl));
+});
+
+test("a returning phone skips missed questions, supplies a nickname once and resumes its own vote", async context => {
+  const { home, teacher, phone, student } = await classroom(context);
+  async function create(data) {
+    const response = await teacher.request.post(home + "/api/activities", { data });
+    assert.equal(response.status(), 201);
+    return response.json();
+  }
+  const plain = prompt => create({ title: prompt, prompt, type: "brainstorm",
+    identityMode: "anonymous", entryLimit: 2, maxEntryLength: 30 });
+  const first = await plain("First prompt");
+  const skipped = await plain("Missed prompt");
+  const named = await create({ title: "Travel", prompt: "How did they travel?", type: "mcq",
+    identityMode: "nickname", selectionMode: "single", options: [{ text: "Bus", correct: false }, { text: "Bike", correct: false }] });
+  const path = activity => home + "/api/activities/" + activity.id;
+  const pause = (activity, state) => teacher.request.patch(path(activity) + "/state", { data: { state } });
+  let replaceJoinToken;
+  async function start(activity, roundId) {
+    const response = await teacher.request.post(path(activity) + "/sessions", { data: {
+      publicBaseUrl: student, replaceJoinToken, ...(roundId ? { roundId } : { newRound: true }),
+    } });
+    assert.equal(response.status(), 201);
+    const session = await response.json();
+    replaceJoinToken = session.joinToken;
+    return session;
+  }
+  await pause(first, "open");
+  await phone.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", { get() { throw new Error("Storage blocked"); } });
+  });
+  await phone.goto((await start(first)).joinUrl);
+  await button(phone, "Join activity").click();
+  await phone.locator("textarea").fill("Unsent");
+  await phone.context().setOffline(true);
+  await phone.getByText(/Connection lost/).waitFor();
+  await start(skipped);
+  const vote = await start(named);
+  await phone.context().setOffline(false);
+  await phone.getByRole("heading", { name: named.prompt }).waitFor();
+  assert.equal((await (await teacher.request.get(path(skipped) + "/results")).json()).joinedCount, 0);
+  await phone.getByPlaceholder("Enter a nickname").fill("Blue");
+  await button(phone, "Continue").click();
+  await phone.getByText("Bike", { exact: true }).click();
+  await button(phone, "Send answer").click();
+  await button(phone, "Answer saved").waitFor();
+  await start(first);
+  await pause(first, "closed");
+  await phone.getByText(/Responses are paused/).waitFor();
+  await pause(first, "open");
+  await phone.locator("textarea").waitFor();
+  assert.equal(await phone.locator("textarea").inputValue(), "");
+  await start(named, vote.roundId);
+  await button(phone, "Answer saved").waitFor();
+  assert.equal(await phone.getByRole("radio", { checked: true }).count(), 1);
+  const next = await start(named);
+  await phone.waitForURL(next.joinUrl);
+  await phone.getByText("Bike", { exact: true }).waitFor();
+  assert.equal(await phone.getByRole("radio", { checked: true }).count(), 0);
+  assert.equal(await phone.getByPlaceholder("Enter a nickname").count(), 0);
+  await teacher.request.post(home + "/api/relay/stop", { data: { joinToken: next.joinToken } });
+  await phone.getByText("This link has ended.").waitFor();
 });

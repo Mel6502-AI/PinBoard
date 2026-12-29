@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "vitest";
 import { startClassroom } from "../server/classroom.js";
 
@@ -38,22 +39,28 @@ test("a lesson rotates invitations on one connection and End session closes it",
     request(room.teacherOrigin, path, method, status, body);
   const student = (token: string, action: string, status: number, body: object, capability?: string) =>
     request(room.participantOrigin, "sessions/" + token + "/" + action, "POST", status, body, capability);
+  const follow = (pass: string, status = 200) => request(room.participantOrigin, "lesson", "POST", status, {}, pass);
   try {
-    const activity = async (title: string) => "activities/" + (await teacher("activities", "POST", 201, {
-      title, prompt: title, type: "brainstorm", identityMode: "anonymous", entryLimit: 2, maxEntryLength: 30,
+    const activity = async (title: string, identityMode = "anonymous") => "activities/" + (await teacher("activities", "POST", 201, {
+      title, prompt: title, type: "brainstorm", identityMode, entryLimit: 2, maxEntryLength: 30,
     })).id;
     const first = await activity("First");
     const second = await activity("Second");
     await teacher(first + "/state", "PATCH", 200, { state: "open" });
     const { publicBaseUrl } = await teacher("relay/start", "POST", 200, {});
     const original = await teacher(first + "/sessions", "POST", 201, { publicBaseUrl, newRound: true });
-    const { capability } = await student(original.joinToken, "join", 201, {});
+    const { capability, lessonPass } = await student(original.joinToken, "join", 201, {});
+    expect(lessonPass).toMatch(/^[\w-]{43}$/);
+    expect((await follow(lessonPass)).capability).toBe(capability);
+    await follow(original.joinToken, 404);
+    await follow(capability, 404);
     await student(original.joinToken, "brainstorm", 201, { text: "Apple" }, capability);
 
     const replacement = { publicBaseUrl, replaceJoinToken: original.joinToken, newRound: true };
     reachable = false;
     await teacher(second + "/sessions", "POST", 503, replacement);
     expect((await teacher("relay/session")).joinToken).toBe(original.joinToken);
+    expect((await follow(lessonPass)).joinToken).toBe(original.joinToken);
     expect((await teacher(second)).state).toBe("draft");
     expect([starts, stops]).toEqual([1, 0]);
     reachable = true;
@@ -62,9 +69,15 @@ test("a lesson rotates invitations on one connection and End session closes it",
     expect(next.qrDataUrl).not.toBe(original.qrDataUrl);
     expect(next.joinToken).not.toBe(original.joinToken);
     await student(original.joinToken, "join", 404, {});
+    await request(room.participantOrigin, "sessions/" + original.joinToken, "GET", 404, undefined, capability);
     await student(original.joinToken, "brainstorm", 401, { text: "Late" }, capability);
     await student(next.joinToken, "brainstorm", 401, { text: "Old participant" }, capability);
-    const joined = await student(next.joinToken, "join", 201, {});
+    const joined = await follow(lessonPass);
+    expect(joined.joinToken).toBe(next.joinToken);
+    expect(joined.capability).not.toBe(capability);
+    expect((await follow(lessonPass)).capability).toBe(joined.capability);
+    expect((await teacher(second + "/results")).joinedCount).toBe(1);
+    await student(next.joinToken, "brainstorm", 401, { text: "Wrong credential" }, lessonPass);
     await student(next.joinToken, "brainstorm", 201, { text: "Pear" }, joined.capability);
     expect((await teacher(first + "/results")).frequencies).toEqual([{ text: "Apple", count: 1 }]);
     expect((await teacher(second + "/results")).frequencies).toEqual([{ text: "Pear", count: 1 }]);
@@ -82,12 +95,19 @@ test("a lesson rotates invitations on one connection and End session closes it",
     const resumed = await teacher(first + "/sessions", "POST", 201, {
       publicBaseUrl, replaceJoinToken: next.joinToken, roundId: original.roundId,
     });
-    expect((await teacher(first + "/results")).rawResponseCount).toBe(1);
+    const returning = await follow(lessonPass);
+    expect(returning.capability).not.toBe(capability);
+    expect(await teacher(first + "/results")).toMatchObject({ joinedCount: 1, rawResponseCount: 1 });
+    const own = await request(room.participantOrigin, "sessions/" + resumed.joinToken + "/me", "GET", 200, undefined, returning.capability);
+    expect(own.brainstormEntries).toMatchObject([{ text: "Apple" }]);
+    await student(resumed.joinToken, "brainstorm", 401, { text: "Replay" }, capability);
     await student(next.joinToken, "join", 404, {});
     const fresh = await teacher(first + "/sessions", "POST", 201, {
       ...replacement, replaceJoinToken: resumed.joinToken,
     });
     expect((await teacher(first + "/results")).rawResponseCount).toBe(0);
+    expect((await follow(lessonPass)).joinToken).toBe(fresh.joinToken);
+    expect((await teacher(first + "/results")).joinedCount).toBe(1);
     await student(resumed.joinToken, "join", 404, {});
     expect([starts, stops]).toEqual([1, 0]);
     // Ending the lesson while the link is being checked must win the race.
@@ -100,9 +120,36 @@ test("a lesson rotates invitations on one connection and End session closes it",
     check.resolve(true);
     await changing;
     await teacher("relay/session", "GET", 204);
+    await follow(lessonPass, 404);
     await student(fresh.joinToken, "join", 404, {});
     await teacher(second + "/sessions", "POST", 409, { ...replacement, replaceJoinToken: fresh.joinToken });
     expect([starts, stops]).toEqual([1, 1]);
+    await teacher("relay/start", "POST", 200, {});
+    const restarted = await teacher(first + "/sessions", "POST", 201, { publicBaseUrl, newRound: true });
+    await follow(lessonPass, 404);
+    expect((await teacher(first + "/results")).joinedCount).toBe(0);
+    const freshPass = (await student(restarted.joinToken, "join", 201, {})).lessonPass;
+    const named = await activity("Named", "nickname");
+    pending = undefined;
+    const ask = await teacher(named + "/sessions", "POST", 201, {
+      publicBaseUrl, replaceJoinToken: restarted.joinToken, newRound: true,
+    });
+    expect((await follow(freshPass)).capability).toBeUndefined();
+    await student(ask.joinToken, "join", 400, {}, freshPass);
+    await student(ask.joinToken, "join", 201, { nickname: "Blue" }, freshPass);
+    const anonymous = await teacher(first + "/sessions", "POST", 201, {
+      publicBaseUrl, replaceJoinToken: ask.joinToken, newRound: true,
+    });
+    const snapshot = await follow(freshPass);
+    expect(snapshot.joinToken).toBe(anonymous.joinToken);
+    expect(JSON.stringify(snapshot)).not.toContain("Blue");
+    const db = new DatabaseSync(join(dir, "lesson.sqlite"));
+    try {
+      const rows = db.prepare("SELECT nickname FROM participants ORDER BY rowid DESC LIMIT 2").all();
+      expect(rows).toEqual([{ nickname: null }, { nickname: "Blue" }]);
+      db.prepare("UPDATE live_sessions SET expires_at = ? WHERE stopped_at IS NULL").run(new Date(0).toISOString());
+      await follow(freshPass, 404);
+    } finally { db.close(); }
   } finally {
     await room.stop();
     await rm(dir, { recursive: true, force: true });

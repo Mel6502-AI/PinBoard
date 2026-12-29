@@ -8,6 +8,7 @@ import { createTeacherApp } from "./teacher-app.js";
 import { DesktopRelay } from "./desktop-relay.js";
 import { CloudflareQuickTunnel, type Relay } from "./relay.js";
 import { createSecret } from "./security.js";
+import { Lesson } from "./lesson.js";
 
 interface Options {
   databasePath: string;
@@ -30,6 +31,7 @@ function serveClient(app: express.Express, clientDir: string) {
 export async function startClassroom(options: Options) {
   const { databasePath, practice, clientDir, desktopSecret } = options;
   const servers: Server[] = [];
+  const lesson = new Lesson();
   let relay: Relay | undefined;
   async function listen(app: express.Express, port = 0) {
     const server = createServer(app);
@@ -41,6 +43,7 @@ export async function startClassroom(options: Options) {
     return "http://127.0.0.1:" + address.port;
   }
   async function stop() {
+    lesson.end();
     await Promise.all(servers.splice(0).map(server => new Promise<void>(resolve => {
       server.close(() => resolve());
       server.closeAllConnections();
@@ -49,7 +52,7 @@ export async function startClassroom(options: Options) {
   }
   mkdirSync(dirname(databasePath), { recursive: true });
   try {
-    const student = createParticipantApp({ databasePath });
+    const student = createParticipantApp({ databasePath, lesson });
     const marker = createSecret(16);
     student.get("/api/ready", (_request, response) => response.json({ marker }));
     student.get("/", (_request, response) => response.redirect("/students"));
@@ -76,7 +79,7 @@ export async function startClassroom(options: Options) {
       });
       next();
     });
-    teacher.use(createTeacherApp({ databasePath, participantOrigin, relay, practice, desktop: Boolean(desktopSecret) }));
+    teacher.use(createTeacherApp({ databasePath, participantOrigin, relay, practice, desktop: Boolean(desktopSecret), lesson }));
     serveClient(teacher, clientDir);
     const teacherOrigin = await listen(teacher, options.teacherPort);
     return { teacherOrigin, participantOrigin, stop };

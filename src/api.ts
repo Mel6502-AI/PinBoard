@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { BoardStyle } from "./board-style";
 
 export type Activity = {
@@ -66,10 +66,11 @@ export function send<T>(path: string, body: unknown, method = "POST", token?: st
   });
 }
 
-export function useResource<T>(path: string | null, interval = 0, token?: string | null) {
+export function useResource<T>(path: string | null, interval = 0, token?: string | null, method: "GET" | "POST" = "GET") {
   const [value, setValue] = useState<{ path: string; data: T }>();
   const [error, setError] = useState("");
   const [version, update] = useState(0);
+  const refresh = useCallback(() => update(v => v + 1), []);
 
   useEffect(() => {
     setError("");
@@ -80,6 +81,7 @@ export function useResource<T>(path: string | null, interval = 0, token?: string
       if (!path) return;
       try {
         const data = await api<T>(path, {
+          method,
           headers: token ? { Authorization: "Bearer " + token } : {},
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
         });
@@ -88,19 +90,21 @@ export function useResource<T>(path: string | null, interval = 0, token?: string
         setError("");
       } catch (reason) {
         if (controller.signal.aborted) return;
-        setError(reason instanceof Error ? reason.message : "unavailable");
+        const message = reason instanceof Error ? reason.message : "unavailable";
+        setError(message);
+        if (message === "session_not_available") return;
       }
       if (interval) timer = window.setTimeout(load, interval);
     }
     void load();
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [path, interval, version, token]);
+  }, [path, interval, version, token, method]);
 
   return {
     data: value && value.path === path ? value.data : undefined,
     loaded: value?.path === path,
     error,
-    refresh: () => update(v => v + 1),
+    refresh,
   };
 }
 
