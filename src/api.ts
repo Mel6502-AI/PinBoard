@@ -39,10 +39,8 @@ export function resultsPath(activityId: string, roundId = "") {
   return `/api/activities/${activityId}/results` + (roundId ? "?round=" + encodeURIComponent(roundId) : "");
 }
 
-export const hostedParticipant = typeof window === "undefined" ? null : window.location.pathname.match(/^(\/sharedboard\/live\/[A-Za-z0-9_-]{24})\/join\/([A-Za-z0-9_-]{32})$/);
-
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch((hostedParticipant && path.startsWith("/api/sessions/") ? hostedParticipant[1] : "") + path, options);
+  const response = await fetch(path, options);
   if (!response.ok) {
     const message = await response.json().catch(() => ({ error: `HTTP ${response.status}` }));
     throw new Error(message.error ?? `HTTP ${response.status}`);

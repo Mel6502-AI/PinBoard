@@ -11,17 +11,11 @@ routes = [
 [observability]
 enabled = false
 
-[[durable_objects.bindings]]
-name = "TEST_WORD"
-class_name = "MobileWordTest"
-
+# No classroom bindings. The historical migrations are retained to avoid
+# deleting the old namespaces as a side effect of shutting down the routes.
 [[migrations]]
 tag = "mobile-word-v1"
 new_sqlite_classes = ["MobileWordTest"]
-
-[[durable_objects.bindings]]
-name = "CLASSROOM"
-class_name = "ClassroomBridge"
 
 [[migrations]]
 tag = "classroom-bridge-v1"

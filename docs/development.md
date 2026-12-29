@@ -21,9 +21,11 @@
 - Check the library at 320, 390 and 760 pixels. The activity list and its menus
   should fit the viewport without horizontal scrolling.
   Verify actions remain reachable by touch and keyboard.
-- Test fixtures verify the local flow. Classroom-device and public relay checks
+- Test fixtures verify the local flow. Physical device and live tunnel checks
   require the appropriate real setup and must be reported separately.
-
+- The old SharedBoard routes in `deploy/website-demo/` only redirect visitors
+  to the showcase or return HTTP 410. Keep them separate from the desktop
+  student listener. `pnpm test` covers the redirect and retired endpoints.
 
 ## Reproduce a classroom session
 
@@ -64,7 +66,8 @@ a separate student device. Use a disposable activity and end the session.
 `pnpm build:phone` writes the static app to `dist/phone/pinboard-mobile/`.
 Serve that directory at `/pinboard-mobile/` on HTTPS or localhost, including the
 manifest, icons, fonts and service worker. The cache is limited to static shell
-files. Keep the app path separate from the public demo and class relay.
+files. The phone companion and public demo are static. Class links point to
+the teacher computer through a local address or a temporary tunnel.
 Run `pnpm exec playwright install chromium webkit` and `pnpm test:phone` to check
 small screens, offline reload, QR handling and pass-the-phone rounds.
 

@@ -505,7 +505,7 @@ export function createTeacherApp({
 
     const joinToken = createSecret();
     if (relay?.bindSession && !relay.bindSession(parsed.data.publicBaseUrl, joinToken)) {
-      response.status(409).json({ error: "website_relay_not_ready" });
+      response.status(409).json({ error: "relay_not_ready" });
       return;
     }
     database

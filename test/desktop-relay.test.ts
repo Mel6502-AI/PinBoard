@@ -49,7 +49,7 @@ test("the readiness check rejects unexpected pages, missing markers and redirect
 test("phone links accept PinBoard invites only, keeping practice on the teacher device", () => {
   const join = "/join/" + "B".repeat(32);
   const hosted = "https://melvynkui.com/sharedboard/live/" + "a".repeat(24) + join;
-  expect(studentLink(hosted)).toBe(hosted);
+  expect(studentLink(hosted)).toBeNull();
   for (const origin of ["http://192.168.1.10:57292", "http://10.1.2.4:14002", "http://172.27.0.9:14253", "https://example.trycloudflare.com"]) {
     expect(studentLink(origin + join)).toBe(origin + join);
   }

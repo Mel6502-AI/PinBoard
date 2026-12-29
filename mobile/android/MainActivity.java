@@ -128,7 +128,7 @@ public final class MainActivity extends Activity {
     }
 
     private static final Pattern LINK = Pattern.compile(
-        "(?:https://melvynkui\\.com/sharedboard/live/[A-Za-z0-9_-]{24}|https://[a-z0-9-]+\\.trycloudflare\\.com|" +
+        "(?:https://[a-z0-9-]+\\.trycloudflare\\.com|" +
         "http://(?:10\\.\\d{1,3}|192\\.168|172\\.(?:1[6-9]|2\\d|3[01]))\\.\\d{1,3}\\.\\d{1,3}:\\d{4,5})/join/[A-Za-z0-9_-]{32}");
     private static boolean validInvite(Uri uri) {
         return LINK.matcher(uri.toString()).matches() && (!"http".equals(uri.getScheme()) ||

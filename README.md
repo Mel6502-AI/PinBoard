@@ -1,8 +1,10 @@
 # PinBoard
 
-Run a classroom brainstorm, quick poll or scored question. Students scan a QR code, answer on their phones and see their own submissions. The teacher reviews responses privately and decides when to reveal them on the class board.
+Host a brainstorm, quick poll or scored question on your Mac or Windows PC. Students scan a QR code and answer in their phone browser without an account or app. You review responses privately and decide when to reveal them on the class board.
 
-**[Try the live demo](https://melvynkui.com/pinboard)** · **[Download the app](#download-pinboard)** · **[Run a class](#run-a-class)** · **[Development and tests](docs/development.md)**
+**[Download PinBoard](#download-pinboard)** · **[Run a class](#run-a-class)** · **[Try the sample board](https://melvynkui.com/pinboard)** · **[Development and tests](docs/development.md)**
+
+The website is a showcase. Its sample answers stay in your browser tab. For a live class, open Teacher Studio on your computer and keep it running throughout the lesson.
 
 ![PinBoard's interactive sample with a travel question and illustrated answer cards](docs/images/demo.png)
 
@@ -38,16 +40,23 @@ pnpm practice
 
 Open [Teacher Studio](http://127.0.0.1:4310). Choose **Brainstorm** or **Multiple choice**, write your question and select **Create activity**. Select **Start practice** and **Open student view**. Submit an answer, then use **Open board** and **Reveal answers** to check what the class will see.
 
-Practice links work on this computer only. Practice uses its own library at `data/practice.sqlite`, with no tunnel, website account or live key.
+Practice links work on this computer only. Practice uses its own library at `data/practice.sqlite`.
 
 ![The Teacher Studio library with activity types, a folder and sample listening questions](docs/images/library.png)
 
 ## Run a class
 
-Open Teacher Studio in the desktop app. To run from source instead, stop practice with Ctrl+C, install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) and run `pnpm start`. Open the address printed in the terminal.
+Open Teacher Studio in the desktop app. Your computer hosts the session and stores the responses with either connection.
+
+| Connection | When to use it |
+| --- | --- |
+| **Same Wi-Fi** | Everyone is on the same trusted private network and devices can reach each other. Responses travel over unencrypted HTTP. |
+| **Internet** | Students are on mobile data or another network. A temporary Cloudflare tunnel connects them to the student page on your computer. |
+
+The old SharedBoard test page and website relay have been retired. If you have an old QR code, start a session in Teacher Studio and share the new code.
 
 1. **Prepare a question.** Use Brainstorm for short answers. With Multiple choice, leave every answer unticked to run a poll or tick the correct answer to score it. Enable multiple selections when appropriate.
-2. **Invite the class.** Choose **Start live session**. If prompted, choose **Internet** for a temporary Cloudflare link or **Same Wi-Fi** for a trusted private network. Local Wi-Fi responses travel unencrypted. Share the generated student link or display the QR code. Anonymous participation is the default. You can request a nickname in Activity settings.
+2. **Invite the class.** Choose **Start live session**, select a connection and share the generated student link or QR code. Anonymous participation is the default. You can request a nickname in Activity settings.
 3. **Project the board.** Select **Open board** to open a separate window or tab and share only the board with the class. Answers start hidden in a new session. The teacher can hide individual brainstorm entries before revealing the board.
 4. **Review the results.** Repeat words count together. A student can revise a vote while responses are open. Only the latest selection counts. A scored multi-select question requires an exact match.
 5. **Pause or end.** Pause responses to discuss the results and reopen the same link. End the session to invalidate the link. Next time, start a blank session or resume a saved one. Duplicate a question to change choices after voting.
@@ -59,16 +68,16 @@ Keep PinBoard running and the teacher computer awake during class. A live link e
 - The desktop app uses dynamic local ports. Teacher Studio accepts requests only from its own app session. Only the student listener is shared. **Same Wi-Fi** uses the private address you choose until the session ends. Never tunnel the teacher port.
 - Desktop libraries live under `~/Library/Application Support/PinBoard` on macOS and `%APPDATA%\\PinBoard` on Windows. The files are `library.sqlite` and `practice.sqlite`. Existing command-line libraries stay separate.
 - The phone scanner processes images on the device. Camera access is optional. Android opens class links in your browser. Offline rounds stay in local storage, which can be lost if you clear the app or browser data.
-- Anyone with an active student link can join. Nicknames do not verify identity. Avoid asking for sensitive information. The relay handles requests in transit. The source version uses ports `4310` and `4311` by default and saves the classroom library and responses in `data/sharedboard.sqlite` on the teacher computer.
+- Anyone with an active student link can join. Nicknames do not verify identity. Avoid asking for sensitive information. In Internet mode, Cloudflare handles requests in transit.
 - Browsers that allow local storage can restore a student's own submissions on reload. Students do not receive other students’ answers or the answer key.
 - Archive keeps an activity indefinitely. The bin lets you restore a discarded activity or folder for one calendar month. Expired items are permanently removed at startup, on library access or during hourly cleanup.
-- Keep the data folder, database backups and relay secrets out of source control. Existing installations keep their original database, `SHAREDBOARD_*` settings and student link paths.
+- Keep the data folder and database backups out of source control.
 
-## Configuration
+## Live classes from source
 
-The default live setup uses a temporary Cloudflare Quick Tunnel. To change local ports or the database location, set `SHAREDBOARD_TEACHER_PORT`, `SHAREDBOARD_PARTICIPANT_PORT` or `SHAREDBOARD_DATABASE` before starting the app.
+Stop practice with Ctrl+C, install [cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) and run `pnpm start`. Open the Teacher Studio address printed in the terminal. This setup uses a temporary Cloudflare Quick Tunnel for student access.
 
-The optional [website relay](deploy/website-demo/) is for a separately provisioned deployment. It requires a matching server-side `LIVE_KEY` and local `SHAREDBOARD_LIVE_KEY`. An existing installation with a private `data/website-live.env` can run `pnpm start:website`. The public demo is independent of this connection.
+The default teacher and student ports are `4310` and `4311`. The live library stays in `data/sharedboard.sqlite` on the teacher computer. To change these defaults, set `SHAREDBOARD_TEACHER_PORT`, `SHAREDBOARD_PARTICIPANT_PORT` or `SHAREDBOARD_DATABASE` before starting the app.
 
 ## Development
 

@@ -1,5 +1,4 @@
 import { createRoot } from "react-dom/client";
-import { hostedParticipant } from "./api";
 import { Board } from "./Board";
 import { EventLibrary } from "./EventLibrary";
 import { Participant, StudentEntry } from "./Participant";
@@ -15,7 +14,7 @@ document.head.append(tabIcon);
 
 const path = window.location.pathname;
 const board = path.match(/^\/board\/([\w-]+)\/?$/);
-const token = hostedParticipant?.[2] ?? path.match(/^\/join\/([\w-]+)\/?$/)?.[1];
+const token = path.match(/^\/join\/([\w-]+)\/?$/)?.[1];
 const student = path === "/students" || path.startsWith("/join/");
 document.title = (board ? "Class board" : token || student ? "Student" : path === "/" ? "Library" : "Teacher Studio") + " · PinBoard";
 createRoot(document.getElementById("root")!).render(

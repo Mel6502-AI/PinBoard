@@ -42,10 +42,14 @@ for (const engine of [chromium, webkit]) {
     await button(page, "Install").click();
     await page.getByText("iPhone or iPad", { exact: true }).waitFor();
     await button(page, "Got it").click();
-    await page.getByLabel("Student link").fill("https://invalid.example/join/" + "x".repeat(32));
-    await button(page, "Join class").click();
-    await page.getByRole("alert").waitFor();
-    assert.equal(page.url(), base);
+    await page.route("https://melvynkui.com/**", route => route.abort());
+    for (const origin of ["https://invalid.example", "https://melvynkui.com/sharedboard/live/" + "a".repeat(24)]) {
+      await page.getByLabel("Student link").fill(origin + "/join/" + "x".repeat(32));
+      await page.getByRole("alert").waitFor({ state: "hidden" });
+      await button(page, "Join class").click();
+      await page.getByRole("alert").waitFor();
+      assert.equal(page.url(), base);
+    }
     await page.getByLabel("Student link").fill("http://192.168.5.12:51968/join/" + "m".repeat(32));
     await button(page, "Join class").click();
     await page.getByRole("link", { name: "Open local class" }).waitFor();

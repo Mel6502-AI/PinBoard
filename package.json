@@ -8,7 +8,6 @@
     "build": "vite build && tsc -p tsconfig.server.json",
     "practice": "node dist/server/index.js --practice",
     "start": "node dist/server/index.js",
-    "start:website": "node --env-file=data/website-live.env dist/server/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:browser": "pnpm build && node --test test/browser.mjs",
