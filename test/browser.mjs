@@ -140,6 +140,29 @@ test("a revised vote survives a reload and a teacher edit", async context => {
   await fits(teacher);
 });
 
+test("Internet startup shows automatic retry status and never offers an unverified QR", async context => {
+  const { teacher } = await classroom(context, true);
+  await teacher.locator(".starter.brainstorm").click();
+  await teacher.locator("textarea").fill("Which season?");
+  await button(teacher, "Create activity").click();
+  await button(teacher, "Start live session").click();
+  const dialog = teacher.getByRole("dialog");
+  const { promise, resolve } = Promise.withResolvers();
+  await teacher.route("**/api/relay/start", async route => {
+    await promise;
+    await route.fulfill({ status: 503, json: { error: "relay_unavailable" } });
+  });
+  try {
+    await button(dialog, "Start live session").click();
+    await dialog.getByRole("status").filter({ hasText: /retry automatically/ }).waitFor();
+    assert.equal(await teacher.locator('img[alt="Scan to join"]').count(), 0);
+  } finally { resolve(); }
+  await dialog.getByRole("alert").waitFor();
+  assert.equal(await dialog.getByText(/retry automatically/).count(), 0);
+  assert.equal(await button(dialog, "Start live session").isEnabled(), true);
+  assert.equal(await teacher.locator('img[alt="Scan to join"]').count(), 0);
+});
+
 test("trusted Wi-Fi uses a student-only listener and shuts it down when the class ends", async context => {
   const { home, teacher, phone, board } = await classroom(context, true);
   await teacher.locator(".starter.brainstorm").click();

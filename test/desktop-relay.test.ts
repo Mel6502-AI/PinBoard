@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { once } from "node:events";
 import express from "express";
 import { DesktopRelay } from "../server/desktop-relay.js";
-import { readinessMarker } from "../server/relay.js";
+import { readinessMarker } from "../server/tunnel-check.js";
 import { studentLink } from "../src/student-link.js";
 
 afterEach(() => vi.restoreAllMocks());

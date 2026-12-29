@@ -30,7 +30,7 @@
 ## Reproduce a classroom session
 
 Run `pnpm exec playwright install chromium` once, then `pnpm test:browser`.
-The browser suite builds the client and runs three headless classroom scenarios.
+The browser suite builds the client and runs four headless classroom scenarios.
 Each test uses a temporary database and random loopback ports. No live relay,
 student data or teacher configuration is required.
 
@@ -60,6 +60,21 @@ the app and verifies that practice and live libraries stay separate.
 Test the Wi-Fi path with an isolated loopback fixture before using a real class.
 A live smoke test requires a trusted network or a working temporary tunnel and
 a separate student device. Use a disposable activity and end the session.
+
+## Internet connection checks
+
+Run `pnpm exec vitest run test/tunnel-check.test.ts` to simulate connection
+resets, delayed DNS records and incorrect readiness responses. The normal
+path uses the system resolver. A connection error on a new Quick Tunnel
+hostname can trigger a Cloudflare DNS over HTTPS lookup for that name alone.
+The fallback checks only `/api/ready` using the original TLS hostname. It
+requires the marker from this instance and rejects redirects. Local practice
+and Same Wi-Fi never use this lookup.
+
+For a live check, start a fresh packaged app with a disposable library and no
+DNS overrides. Choose **Start live session → Internet**. Scan the QR with
+a phone on a separate network, submit an anonymous answer and verify that it
+reaches Teacher Studio. End the session and confirm the old link has closed.
 
 ## Phone app
 

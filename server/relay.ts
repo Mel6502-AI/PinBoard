@@ -1,21 +1,13 @@
 import { spawn, type ChildProcessByStdio } from "node:child_process";
 import type { Readable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
+import { createTunnelProbe, readinessMarker } from "./tunnel-check.js";
 
 export interface Relay {
   start(localUrl: string, network?: string): Promise<string>;
   networks?(): string[];
   bindSession?(publicBaseUrl: string, token: string): boolean;
   stop(): Promise<void>;
-}
-
-export async function readinessMarker(origin: string) {
-  const response = await fetch(origin + "/api/ready", {
-    redirect: "error", signal: AbortSignal.timeout(3500), cache: "no-store",
-  });
-  if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) return null;
-  const { marker } = await response.json() as { marker?: unknown };
-  return typeof marker === "string" && marker.length === 22 ? marker : null;
 }
 
 export class CloudflareQuickTunnel implements Relay {
@@ -76,14 +68,16 @@ export class CloudflareQuickTunnel implements Relay {
     // Cloudflare can print a hostname before the student server is reachable.
     // Only share it once the public route answers for this specific instance.
     const child = this.process;
-    const until = Date.now() + 25_000;
+    const until = Date.now() + 75_000;
+    const probe = createTunnelProbe(base, local);
+    let interval = 1000;
     while (child && this.process === child && Date.now() < until) {
-      const marker = await readinessMarker(base).catch(() => null);
-      if (marker === local && this.process === child) {
+      if (await probe() && this.process === child) {
         this.publicBaseUrl = base;
         return base;
       }
-      await delay(1000);
+      await delay(interval);
+      interval = Math.min(interval + 500, 3000);
     }
     if (this.process === child) await this.stop();
     throw new Error("relay_not_reachable");

@@ -62,6 +62,7 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
   const [overlay, setOverlay] = useState<Overlay>(present ? "launch" : null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checkingLink, setCheckingLink] = useState(false);
   const live = session.data;
   const here = live?.activityId === id ? live : undefined;
   const results = useResource<Results>(resultsPath(id, round), here && !round ? 1200 : 5000);
@@ -116,7 +117,9 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
       const active = await api<LiveSession | undefined>("/api/relay/session");
       if (active?.joinToken !== live?.joinToken) throw new Error("live_session_already_open");
       if (active) await stop(active);
-      const { publicBaseUrl } = await send<{ publicBaseUrl: string }>("/api/relay/start", network ? { network } : {});
+      setCheckingLink(!network && !practice);
+      const { publicBaseUrl } = await send<{ publicBaseUrl: string }>("/api/relay/start", network ? { network } : {})
+        .finally(() => setCheckingLink(false));
       if (!open) await send(path + "/state", { state: "open" }, "PATCH");
       await send<LiveSession>(path + "/sessions", { publicBaseUrl, ...(roundId ? { roundId } : { newRound: true }) });
       setRound("");
@@ -134,6 +137,7 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
   }
 
   const errorBox = error && <ErrorBox>{error}</ErrorBox>;
+  const linkStatus = checkingLink && <p className="hint" role="status">Checking the student link. PinBoard will retry automatically for up to two minutes.</p>;
   const reveal = <button className="button secondary" disabled={busy}
     onClick={() => void run(() => send(path + "/board", { visibility: hidden ? "revealed" : "hidden" }, "PATCH"), "Couldn’t change board visibility.")}>
     {hidden ? <><Eye />Reveal answers</> : <><EyeOff />Hide answers</>}
@@ -178,8 +182,8 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
             </button>
           </> : <>
             <h2>{practice ? "Rehearse a lesson" : "Invite students"}</h2>
-            <p className="hint">{practice ? "Try the student view on this computer. Practice uses a separate library." :
-              "Start a session to get a student link and QR code. Answers stay hidden until you reveal them."}</p>
+            {(!overlay && linkStatus) || <p className="hint">{practice ? "Try the student view on this computer. Practice uses a separate library." :
+              "Start a session to get a student link and QR code. Answers stay hidden until you reveal them."}</p>}
             <button className="button primary" disabled={busy || !ready} onClick={start}>
               <Radio />{busy ? "Starting…" : practice ? "Start practice" : "Start live session"}
             </button>
@@ -230,10 +234,11 @@ function ControlRoom({ initial, present }: { initial: Activity; present: boolean
                   {networks.map(address => <option key={address} value={address}>Same Wi-Fi · {address}</option>)}
                 </select>
               </label>
-              <p className="hint">{network
+              {!checkingLink && <p className="hint">{network
                 ? "Only use a trusted network. Everyone needs the same Wi-Fi. Local answers travel unencrypted."
-                : busy ? "Checking the student link. This can take up to a minute." : "Students can join from any network. Answers travel through a temporary Cloudflare link."}</p>
+                : "Students can join from any network. Answers travel through a temporary Cloudflare link."}</p>}
             </div>}
+            {linkStatus}
             <button className={"button " + (here ? "secondary" : "primary")} disabled={busy} onClick={() => launch()}>
               <Radio />{busy ? "Starting…" : records.length ? "Start new session" : practice ? "Start practice" : "Start live session"}
             </button>
